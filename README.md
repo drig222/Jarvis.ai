@@ -1,13 +1,24 @@
 # J.A.R.V.I.S.
 
-Node.js backend for the J.A.R.V.I.S. assistant.
+Русскоязычный голосовой веб-помощник на базе Grok (xAI).
 
-## Deploy on Render
-1. Create a **Web Service** and connect this repository.
-2. Runtime: Node.
-3. Build command: `npm install`.
-4. Start command: `npm start`.
-5. Add `XAI_API_KEY` in Render Environment settings. Never commit the key.
-6. Health check path: `/api/health`.
+## Что умеет
+- Общаться с Grok через защищённый серверный API.
+- Принимать сообщения текстом и голосом (если браузер поддерживает Web Speech API).
+- Озвучивать ответы средствами браузера.
+- Сохранять контекст текущего диалога в пределах открытой страницы.
 
-The repository root must also contain the assistant interface as `index.html`.
+## Развёртывание на Render
+1. Создайте **New → Blueprint** и выберите этот GitHub-репозиторий. Файл `render.yaml` содержит настройки сервиса.
+2. При создании сервиса Render попросит значение `XAI_API_KEY`. Добавьте свой ключ xAI в поле Environment. Не публикуйте его в GitHub и не отправляйте в чаты.
+3. Дождитесь завершения deploy.
+4. Проверьте адрес `https://<имя-сервиса>.onrender.com/api/health`. Ответ должен содержать `"ok":true` и `"apiKeyConfigured":true`.
+
+## Ручная настройка
+- Runtime: Node
+- Build command: `npm install`
+- Start command: `npm start`
+- Health check path: `/api/health`
+- Environment: `XAI_API_KEY` (обязательно), `XAI_MODEL` (необязательно; по умолчанию `grok-4.7`).
+
+Ключ xAI хранится только в переменных окружения сервера. Интерфейс не содержит секретов.
