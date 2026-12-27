@@ -444,8 +444,10 @@ public class AlwaysOnVoiceService extends Service {
         q=q.replaceFirst("^(?:джарвис|джарвес|джервис|жарвис|jarvis)[, ]+","");
         if(!q.matches("^(открой|запусти|включи|открыть|запустить)\\s+.*"))return false;
         String target=q.replaceFirst("^(открой|запусти|включи|открыть|запустить)\\s+","").replaceAll("[.!?,]+$","").trim();
+        // Speech recognition often inserts "мне" or "приложение" before the app name.
+        target=target.replaceFirst("^мне\\s+","").replaceFirst("^(?:приложение|апп)\\s+","").replaceFirst("^мне\\s+","").trim();
         String packageName=null,label=null;
-        if(target.matches("тик ?ток|тикток|тик ток|тикток|tiktok|тиктокк")){packageName="com.zhiliaoapp.musically";label="TikTok";}
+        if(target.matches("тик ?ток|тикток|тик ток|tiktok|tik ?tok|тиктокк")){packageName="com.zhiliaoapp.musically";label="TikTok";}
         else if(target.matches("ютуб|youtube|ю туб")){packageName="com.google.android.youtube";label="YouTube";}
         else if(target.matches("телеграм|telegram")){packageName="org.telegram.messenger";label="Telegram";}
         else if(target.matches("ватсап|whatsapp|вотсап")){packageName="com.whatsapp";label="WhatsApp";}
