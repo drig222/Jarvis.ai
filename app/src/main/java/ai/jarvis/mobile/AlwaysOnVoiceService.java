@@ -54,7 +54,7 @@ public class AlwaysOnVoiceService extends Service {
             // Silent recovery after an incomplete result.
             try{recognizer.cancel();recognizer.destroy();}catch(Exception ignored){}
             recognizer=null;
-            handler.postDelayed(this::startRecognition,700);
+            handler.postDelayed(this::startRecognition,900);
         }
     };
     @Override public void onCreate(){
@@ -88,7 +88,7 @@ public class AlwaysOnVoiceService extends Service {
         final int generation=++ttsInitGeneration;
         try{
             String engineLabel=engineName==null?"системный голос Android по умолчанию":engineName;
-            notifyStatus("Запускаю голосовой движок: "+engineLabel);
+            notifyStatus("Подключаю голосовой ответ…");
             tts=new TextToSpeech(this,status->handler.post(()->{
                 if(generation!=ttsInitGeneration)return;
                 if(status!=TextToSpeech.SUCCESS){shutdownTts();initTtsEngine();return;}
@@ -101,11 +101,11 @@ public class AlwaysOnVoiceService extends Service {
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
                     @Override public void onDone(String id){handler.post(()->{speaking=false;notifyStatus(awaitingCommand?"Слушаю следующую фразу.":"Ответ завершён. Слушаю дальше.");restart();});}
-                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Голосовой движок не смог произнести ответ. Переключаюсь на другой голос Android…");switchToNextTtsEngine();});}
+                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Не удалось запустить озвучивание. Переключаю голосовой движок…");switchToNextTtsEngine();});}
                 });
                 ttsReady=true;
                 handler.removeCallbacks(ttsInitTimeout);
-                notifyStatus("Русский голос готов: "+engineLabel);
+                notifyStatus("Голосовой ответ готов. Скажите «Джарвис», чтобы начать.");
                 if(pendingSpeech!=null){String queued=pendingSpeech;pendingSpeech=null;speakNow(queued);}
             }),engineName);
             handler.removeCallbacks(ttsInitTimeout);
@@ -190,12 +190,12 @@ public class AlwaysOnVoiceService extends Service {
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle p){
                     handler.removeCallbacks(recognitionWatchdog);
-                    handler.postDelayed(recognitionWatchdog,25000);
+                    handler.postDelayed(recognitionWatchdog,60000);
                     // Keep listening status quiet.
                 }
                 public void onBeginningOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
-                    handler.postDelayed(recognitionWatchdog,18000);
+                    handler.postDelayed(recognitionWatchdog,60000);
                     // No transient listening status.
                 }
                 public void onRmsChanged(float r){}
@@ -203,7 +203,7 @@ public class AlwaysOnVoiceService extends Service {
                 public void onEndOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
-                    handler.postDelayed(recognitionResultWatchdog,2500);
+                    handler.postDelayed(recognitionResultWatchdog,4500);
                     // Wait without flashing status messages.
                 }
                 public void onError(int e){
@@ -294,8 +294,8 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             ArrayList<String> speechHints=new ArrayList<>(Arrays.asList("Джарвис","Джарвес","пожалуйста","объясни","расскажи","найди","открой","позвони","включи","выключи","сколько","почему","как работает","помоги","повтори","остановись"));
             i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,900);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,550);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1800);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1200);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
@@ -435,7 +435,7 @@ public class AlwaysOnVoiceService extends Service {
         try{
             URL url=new URL("https://jarvis-ai-2xrb.onrender.com/api/chat");
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
-            c.setRequestMethod("POST");c.setConnectTimeout(8000);c.setReadTimeout(30000);c.setDoOutput(true);
+            c.setRequestMethod("POST");c.setConnectTimeout(10000);c.setReadTimeout(60000);c.setDoOutput(true);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             JSONObject body=new JSONObject();body.put("message",question);body.put("history",new JSONArray(chatHistory.toString()));body.put("research",false);body.put("voice",true);
             try(OutputStream os=c.getOutputStream()){os.write(body.toString().getBytes(StandardCharsets.UTF_8));}
@@ -472,9 +472,8 @@ public class AlwaysOnVoiceService extends Service {
         if(text==null||text.trim().isEmpty())return;
         if(!ttsReady||tts==null){
             pendingSpeech=text;
-            speaking=false;
-            notifyStatus("Ответ готов, но русский голос Android ещё не запущен. Продолжаю слушать; проверьте системный TTS.");
-            restart();
+            speaking=true;
+            notifyStatus("Ответ готов. Ожидаю запуска русского голосового движка Android…");
             return;
         }
         speakNow(text);
@@ -490,7 +489,7 @@ public class AlwaysOnVoiceService extends Service {
         // the default TTS stream to a muted system/notification channel.
         params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM,AudioManager.STREAM_MUSIC);
         int result=tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
-        if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Не удалось запустить голос. Переключаюсь на другой движок Android…");handler.post(this::switchToNextTtsEngine);}
+        if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Не удалось запустить озвучивание. Переключаю голосовой движок…");handler.post(this::switchToNextTtsEngine);}
     }
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,200);}
     @Override public void onDestroy(){
