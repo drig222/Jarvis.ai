@@ -356,6 +356,7 @@ public class AlwaysOnVoiceService extends Service {
             if(number>=0&&number<pendingCallMatches.size()){PhoneMatch selected=pendingCallMatches.get(number);pendingCallMatches.clear();placeCall(selected);return;}
             if(choice.contains("отмена")||choice.contains("не надо")){pendingCallMatches.clear();say("Звонок отменён, сэр.");return;}
         }
+        // Native Android app-launch and contact-call commands are handled before server chat.
         // Wake-word session: say "Джарвис" once, then speak naturally.
         // Keep the conversation open for 30 seconds after each utterance.
         int wakeEnd=findWakeWordEnd(low);
