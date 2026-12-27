@@ -314,7 +314,7 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"ru-RU");
-            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,false);
+            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false));
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             ArrayList<String> speechHints=new ArrayList<>(Arrays.asList("Джарвис","Джарвес","пожалуйста","объясни","расскажи","найди","открой","позвони","включи","выключи","сколько","почему","как работает","помоги","повтори","остановись"));
@@ -455,7 +455,24 @@ public class AlwaysOnVoiceService extends Service {
             },900);
         }catch(Exception e){Log.e(TAG,"call failed",e);say("Не удалось выполнить звонок.");}
     }
+    private String offlineVoiceAnswer(String question){
+        String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
+        if(q.matches(".*(как дела|как ты|как поживаешь).*"))return "Всё хорошо, сэр. Я работаю в автономном режиме и готов помочь. А у вас как дела?";
+        if(q.matches(".*(привет|здравствуй|добрый день|доброе утро|добрый вечер).*"))return "Здравствуйте, сэр. Я на связи. Чем могу помочь?";
+        if(q.matches(".*(что ты умеешь|что умеешь|помоги).*"))return "Могу поддержать простой разговор и помочь с типовыми математическими задачами из локальных материалов. Назовите предмет: алгебра, геометрия, вероятность или статистика.";
+        if(q.matches(".*(алгебр|геометр|вероятност|статистик|математик).*"))return "Понял, сэр. Назовите класс, учебник, страницу и номер задания. Если точного текста нет в локальных материалах, продиктуйте условие, и я помогу разобрать его.";
+        if(q.matches(".*(задач|упражнен|параграф|номер).*"))return "Конечно, сэр. По какому предмету задача: алгебра, геометрия, вероятность или статистика? Затем назовите класс, страницу и номер. Если условие не найдено локально, продиктуйте его.";
+        if(q.matches(".*(спасибо|благодарю).*"))return "Всегда пожалуйста, сэр. Я остаюсь в автономном режиме и продолжаю ждать команду.";
+        if(q.matches(".*(пока|до свидания).*"))return "До встречи, сэр. Я остаюсь в режиме ожидания ключевого слова «Джарвис».";
+        return "Я услышал вас, сэр. Сейчас включён автономный режим: могу поддержать простой диалог и помочь с типовыми задачами из локальных материалов. Уточните предмет или продиктуйте условие задачи.";
+    }
     private void askServer(String question){
+        if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)){
+            String result=offlineVoiceAnswer(question);
+            synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
+            handler.post(()->say(result));
+            return;
+        }
         String answer;
         try{
             URL url=new URL("https://jarvis-ai-2xrb.onrender.com/api/chat");
