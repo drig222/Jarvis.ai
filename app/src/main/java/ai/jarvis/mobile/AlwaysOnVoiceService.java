@@ -36,6 +36,14 @@ public class AlwaysOnVoiceService extends Service {
     private final Handler handler=new Handler(Looper.getMainLooper());
 
     private boolean ttsInitializationStarted=false;
+    private final Runnable recognitionWatchdog=()->{
+        if(running&&!speaking&&recognizer!=null){
+            Log.w(TAG,"Recognition watchdog: no final result after speech");
+            notifyStatus("Не удалось завершить распознавание. Слушаю снова — повторите фразу.");
+            try{recognizer.cancel();}catch(Exception ignored){}
+            handler.postDelayed(this::startRecognition,500);
+        }
+    };
     @Override public void onCreate(){
         super.onCreate();
         // Promote the microphone service before initializing external Android TTS providers.
@@ -163,18 +171,19 @@ public class AlwaysOnVoiceService extends Service {
             if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,5000);return;}
             recognizer=SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener(){
-                public void onReadyForSpeech(Bundle p){notifyStatus("Микрофон активен — скажите «Джарвис».");}
-                public void onBeginningOfSpeech(){notifyStatus("Распознаю речь…");}
+                public void onReadyForSpeech(Bundle p){notifyStatus("Слушаю. Говорите — обращение «Джарвис» не требуется.");}
+                public void onBeginningOfSpeech(){handler.removeCallbacks(recognitionWatchdog);handler.postDelayed(recognitionWatchdog,10000);notifyStatus("Распознаю вашу фразу…");}
                 public void onRmsChanged(float r){}
                 public void onBufferReceived(byte[] b){}
-                public void onEndOfSpeech(){}
+                public void onEndOfSpeech(){handler.removeCallbacks(recognitionWatchdog);notifyStatus("Речь закончена. Обрабатываю…");}
                 public void onError(int e){
+                    handler.removeCallbacks(recognitionWatchdog);
                     Log.w(TAG,"SpeechRecognizer error="+e);
                     if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)notifyStatus("Нет разрешения на микрофон.");
                     else if(e==SpeechRecognizer.ERROR_NETWORK||e==SpeechRecognizer.ERROR_NETWORK_TIMEOUT)notifyStatus("Нет связи с распознаванием речи. Повторяю попытку…");
                     if(running&&!speaking)handler.postDelayed(AlwaysOnVoiceService.this::startRecognition,1300);
                 }
-                public void onResults(Bundle b){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty()){String chosen=a.get(0);for(String candidate:a){if(hasWakeWord(candidate)){chosen=candidate;break;}}Log.i(TAG,"Recognized: "+chosen);notifyStatus("Распознано: "+chosen);handlePhrase(chosen);}else restart();}
+                public void onResults(Bundle b){handler.removeCallbacks(recognitionWatchdog);ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty()){String chosen=a.get(0);for(String candidate:a){if(hasWakeWord(candidate)){chosen=candidate;break;}}Log.i(TAG,"Recognized: "+chosen);notifyStatus("Распознано: "+chosen);handlePhrase(chosen);}else restart();}
                 public void onPartialResults(Bundle b){}
                 public void onEvent(int t,Bundle p){}
             });
@@ -187,7 +196,7 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,900);
-            notifyStatus(awaitingCommand?"Слушаю продолжение разговора…":"Готов слушать. Скажите «Джарвис».");
+            notifyStatus("Слушаю. Говорите — слово «Джарвис» не нужно.");
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
             int systemVolume=audio.getStreamVolume(AudioManager.STREAM_SYSTEM);
@@ -368,7 +377,7 @@ public class AlwaysOnVoiceService extends Service {
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
     @Override public void onDestroy(){
         running=false;
-        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacksAndMessages(null);
+        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacksAndMessages(null);
         if(recognizer!=null){recognizer.cancel();recognizer.destroy();recognizer=null;}
         if(tts!=null){tts.stop();tts.shutdown();tts=null;}
         if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();
