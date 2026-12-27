@@ -139,13 +139,10 @@ public class MainActivity extends Activity {
         } else launchVoiceService();
     }
     private void startVoiceService(){
+        // Continuous speech recognition needs the microphone only.
+        // Contacts and phone permissions are requested only for calling features.
         startVoiceAfterPermission=false;
-        if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED ||
-                checkSelfPermission(android.Manifest.permission.CALL_PHONE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
-            startVoiceAfterCallPermission=true;
-            requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.CALL_PHONE},CALL_PERMISSION_REQUEST);
-            return;
-        }
+        startVoiceAfterCallPermission=false;
         requestNotificationPermissionThenStart();
     }
     private void launchVoiceService(){
@@ -159,7 +156,7 @@ public class MainActivity extends Activity {
             if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.O)startForegroundService(intent);else startService(intent);
             voiceStartHandler.removeCallbacks(voiceStartTimeout);
             if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged(false,'Команда передана Android. Запускаю распознавание речи…')",null);
-            voiceStartHandler.postDelayed(voiceStartTimeout,10000);
+            voiceStartHandler.postDelayed(voiceStartTimeout,20000);
         } catch(SecurityException e) {
             android.util.Log.e("JarvisVoice","Foreground service security exception",e);
             showVoiceStartError("Android запретил запуск микрофона в фоне. Разрешите микрофон и запуск фоновой службы в настройках приложения.");
