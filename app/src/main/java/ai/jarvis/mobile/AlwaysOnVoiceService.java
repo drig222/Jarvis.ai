@@ -45,7 +45,7 @@ public class AlwaysOnVoiceService extends Service {
             // Silent recovery; no transient error on screen.
             try{recognizer.cancel();recognizer.destroy();}catch(Exception ignored){}
             recognizer=null;
-            handler.postDelayed(this::startRecognition,700);
+            handler.postDelayed(this::startRecognition,250);
         }
     };
     private final Runnable recognitionResultWatchdog=()->{
@@ -96,7 +96,7 @@ public class AlwaysOnVoiceService extends Service {
                 if(languageStatus==TextToSpeech.LANG_MISSING_DATA||languageStatus==TextToSpeech.LANG_NOT_SUPPORTED){
                     shutdownTts();initTtsEngine();return;
                 }
-                tts.setSpeechRate(1.0f);
+                tts.setSpeechRate(1.12f);
                 if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
@@ -185,17 +185,17 @@ public class AlwaysOnVoiceService extends Service {
         phraseHandled=false;
         try{
             if(recognizer!=null){recognizer.destroy();recognizer=null;}
-            if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,5000);return;}
+            if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,1800);return;}
             recognizer=SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle p){
                     handler.removeCallbacks(recognitionWatchdog);
-                    handler.postDelayed(recognitionWatchdog,45000);
+                    handler.postDelayed(recognitionWatchdog,25000);
                     // Keep listening status quiet.
                 }
                 public void onBeginningOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
-                    handler.postDelayed(recognitionWatchdog,30000);
+                    handler.postDelayed(recognitionWatchdog,18000);
                     // No transient listening status.
                 }
                 public void onRmsChanged(float r){}
@@ -203,7 +203,7 @@ public class AlwaysOnVoiceService extends Service {
                 public void onEndOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
-                    handler.postDelayed(recognitionResultWatchdog,5000);
+                    handler.postDelayed(recognitionResultWatchdog,2500);
                     // Wait without flashing status messages.
                 }
                 public void onError(int e){
@@ -220,15 +220,15 @@ public class AlwaysOnVoiceService extends Service {
                     }
                     long retryDelay;
                     if(e==SpeechRecognizer.ERROR_CLIENT){
-                        retryDelay=1200;
+                        retryDelay=500;
                     }else if(e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT){
-                        retryDelay=350;
+                        retryDelay=180;
                     }else if(e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY){
-                        retryDelay=1000;
+                        retryDelay=500;
                     }else if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){
                         retryDelay=5000;
                     }else{
-                        retryDelay=1500;
+                        retryDelay=700;
                     }
                     if(running&&!speaking){
                         handler.postDelayed(()->{
@@ -294,8 +294,8 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             ArrayList<String> speechHints=new ArrayList<>(Arrays.asList("Джарвис","Джарвес","пожалуйста","объясни","расскажи","найди","открой","позвони","включи","выключи","сколько","почему","как работает","помоги","повтори","остановись"));
             i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1600);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1000);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,900);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,550);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
@@ -305,7 +305,7 @@ public class AlwaysOnVoiceService extends Service {
             if(systemVolume>0)handler.postDelayed(()->{
                 try{audio.setStreamVolume(AudioManager.STREAM_SYSTEM,systemVolume,0);}catch(Exception ignored){}
             },900);
-        }catch(Exception e){Log.e(TAG,"recognition start failed",e);handler.postDelayed(this::startRecognition,2500);}
+        }catch(Exception e){Log.e(TAG,"recognition start failed",e);handler.postDelayed(this::startRecognition,900);}
     }
     private void handlePhrase(String phrase){
         String command=phrase==null?"":phrase.trim();
@@ -435,7 +435,7 @@ public class AlwaysOnVoiceService extends Service {
         try{
             URL url=new URL("https://jarvis-ai-2xrb.onrender.com/api/chat");
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
-            c.setRequestMethod("POST");c.setConnectTimeout(15000);c.setReadTimeout(60000);c.setDoOutput(true);
+            c.setRequestMethod("POST");c.setConnectTimeout(8000);c.setReadTimeout(30000);c.setDoOutput(true);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             JSONObject body=new JSONObject();body.put("message",question);body.put("history",new JSONArray(chatHistory.toString()));body.put("research",false);body.put("voice",true);
             try(OutputStream os=c.getOutputStream()){os.write(body.toString().getBytes(StandardCharsets.UTF_8));}
