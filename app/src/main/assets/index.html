@@ -30,7 +30,7 @@ footer{text-align:center;color:#607b90;font-size:10px;letter-spacing:1px;padding
 <section class="hero"><div class="visual"><div class="core"><span>J</span></div></div><div class="hero-title">Добрый день, сэр.</div><p>Я слушаю. Чем могу помочь?</p></section>
 <section class="mode-panel"><label for="modeSelect">РЕЖИМ РАБОТЫ</label><select id="modeSelect"><option value="online">Онлайн · ИИ</option><option value="offline">Офлайн · база знаний</option></select></section><div class="mode-note" id="modeNote">Выберите онлайн или офлайн режим.</div>
 <section class="chat" id="chat" aria-live="polite"><div class="msg bot"><div class="who">J.A.R.V.I.S.</div>Система активна. Готов к работе, сэр.</div></section>
-<form class="composer" id="form"><button class="btn" type="button" id="photo" aria-label="Прикрепить фото" title="Прикрепить фото">📷</button><input id="photoInput" type="file" accept="image/*" hidden><button class="btn" type="button" id="mic" aria-label="Начать голосовой ввод" title="Голосовой ввод">🎙</button><textarea id="input" rows="1" placeholder="Напишите или скажите что-нибудь..." autocomplete="off"></textarea><button class="btn primary" type="submit" id="send" aria-label="Отправить">➤</button></form>
+<form class="composer" id="form"><button class="btn" type="button" id="photo" aria-label="Сфотографировать или прикрепить задачу" title="Прикрепить фото">📷</button><input id="photoInput" type="file" accept="image/*" capture="environment" hidden><button class="btn" type="button" id="mic" aria-label="Начать голосовой ввод" title="Голосовой ввод">🎙</button><textarea id="input" rows="1" placeholder="Напишите или скажите что-нибудь..." autocomplete="off"></textarea><button class="btn primary" type="submit" id="send" aria-label="Отправить">➤</button></form>
 <div class="tools"><span class="hint" id="hint">Офлайн-поиск: «Найди в базе знаний про JavaScript»</span><button id="clear" type="button">Очистить чат</button></div>
 <section class="voice-panel">
 <div class="panel-head"><div class="panel-title">ГОЛОСОВОЙ РЕЖИМ</div><div class="toggle" role="group" aria-label="Режим озвучивания"><button type="button" id="voiceOff" class="selected">Без голоса</button><button type="button" id="voiceOn">С голосом</button></div></div>
@@ -97,7 +97,7 @@ function setMode(mode){workMode=mode==='offline'?'offline':'online';try{localSto
 $('modeSelect').addEventListener('change',e=>setMode(e.target.value));setMode(workMode);
 function offlineAnswer(text){const results=localSearch(text);return results.length?'Офлайн-база знаний (найдено '+results.length+'):\n\n'+results.map((x,i)=>(i+1)+'. '+x.title+'\n'+x.content).join('\n\n'):'Встроенная база не нашла статью. Доступны темы: алгебра и геометрия 7 класса, вероятность, статистика, интернет, ИИ и программирование.'}
 async function sendMessage(text){
- text=text.trim();if(!text){setHint('Скажите или напишите сообщение');return}if(busy){setHint('Подождите, предыдущий запрос ещё выполняется');return}
+ text=text.trim();if(!text&&attachedImage)text='Реши задачу на прикреплённой фотографии. Перепиши условие и реши пошагово.';if(!text){setHint('Напишите вопрос или прикрепите фотографию задачи');return}if(busy){setHint('Подождите, предыдущий запрос ещё выполняется');return}
  add(text+(attachedImage?'\n📷 Фото приложено':''),'user');history.push({role:'user',content:text});if(history.length>24)history=history.slice(-24);input.value='';input.style.height='';busy=true;$('send').disabled=true;setStatus(workMode==='offline'?'ИЩУ В ЛОКАЛЬНОЙ БАЗЕ':'ОБРАБАТЫВАЮ','active');
  let answer='',bodyEl=null;
  try{
@@ -124,7 +124,7 @@ function handleSendEvent(e){
 }
 $('form').addEventListener('submit',handleSendEvent);
 $('photo').addEventListener('click',()=>$('photoInput').click());
-$('photoInput').addEventListener('change',e=>{const file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){setHint('Выберите файл изображения.');return}if(file.size>6*1024*1024){setHint('Фото больше 6 МБ. Уменьшите изображение и попробуйте снова.');e.target.value='';return}const reader=new FileReader();reader.onload=()=>{attachedImage=String(reader.result||'');$('photo').textContent='📎';setHint('Фото прикреплено. Напишите, что нужно решить, и отправьте сообщение.');};reader.onerror=()=>setHint('Не удалось прочитать фото. Попробуйте другое изображение.');reader.readAsDataURL(file)});
+$('photoInput').addEventListener('change',e=>{const file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){setHint('Выберите файл изображения.');return}if(file.size>6*1024*1024){setHint('Фото больше 6 МБ. Уменьшите изображение и попробуйте снова.');e.target.value='';return}const reader=new FileReader();reader.onload=()=>{attachedImage=String(reader.result||'');$('photo').textContent='📎';setHint('Фото прикреплено. Напишите вопрос или просто нажмите «Отправить» — я решу задачу по фото.');};reader.onerror=()=>setHint('Не удалось прочитать фото. Попробуйте другое изображение.');reader.readAsDataURL(file)});
 input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,130)+'px'});
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('form').requestSubmit()}});
 let recognitionShouldRun=false, recognitionFinal='', recognitionRestartTimer=null, pendingSpeechSend=false, micPointerHeld=false;
