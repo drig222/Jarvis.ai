@@ -146,7 +146,7 @@ function localSearch(query){
 }
 function offlineArithmetic(raw){
  const s=raw.replace(/,/g,'.').replace(/[×·]/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/\s+/g,'');
- if(!/^[0-9.+*/()\-]+$/.test(s)||!/[+*/]/.test(s))return null;
+ if(!/^[0-9.+*/()\-]+$/.test(s)||(!/[+*/]/.test(s)&&!/-/.test(s.slice(1))))return null;
  const tokens=s.match(/\d+(?:\.\d+)?|[()+*/-]/g)||[];let p=0;
  function atom(){if(tokens[p]==='+'||tokens[p]==='-'){const sign=tokens[p++];const v=atom();return sign==='-'?-v:v}if(tokens[p]==='('){p++;const v=expr();if(tokens[p++]!==')')throw Error();return v}const t=tokens[p++];if(!t||!/^\d/.test(t))throw Error();return Number(t)}
  function term(){let v=atom();while(tokens[p]==='*'||tokens[p]==='/'){const op=tokens[p++],n=atom();if(op==='/'&&n===0)throw Error();v=op==='*'?v*n:v/n}return v}
