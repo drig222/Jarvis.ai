@@ -524,7 +524,7 @@ public class AlwaysOnVoiceService extends Service {
     private void askServer(String question){
         // Live time questions must always reach the server's live-time endpoint,
         // even when offline mode is enabled. Never let the language model guess the time.
-        if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&(!isLiveInfoRequest(question)||isTimeRequest(question))&&!isWebSearchRequest(question)){
+        if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&!isLiveInfoRequest(question)&&!isWebSearchRequest(question)){
             String result=offlineVoiceAnswer(question);
             synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
             handler.post(()->say(result));
