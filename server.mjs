@@ -169,7 +169,8 @@ const server = http.createServer(async (req,res) => {
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
         messages.push({role:item.role,content:item.content.slice(0,1600)});
-    if(researchContext)messages.push({role:'system',content:researchContext});\n    messages.push({role:'user',content:imageData ? [{type:'text',text:message.slice(0,4000) || 'Реши и объясни задание на фото.'},{type:'image_url',image_url:{url:imageData,detail:'high'}}] : message.slice(0,4000)});
+    if(researchContext)messages.push({role:'system',content:researchContext});
+    messages.push({role:'user',content:imageData ? [{type:'text',text:message.slice(0,4000) || 'Реши и объясни задание на фото.'},{type:'image_url',image_url:{url:imageData,detail:'high'}}] : message.slice(0,4000)});
     try {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
