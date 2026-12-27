@@ -104,6 +104,8 @@ public class MainActivity extends Activity {
                 String digits=value==null?"":value.replaceAll("\\D","");
                 if(digits.length()<7||digits.length()>15){speakNative("Проверьте номер телефона.",1f,1f,1f);return;}
                 try{
+                    android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Номер телефона",digits));
                     String encoded=java.net.URLEncoder.encode(digits,"UTF-8");
                     Uri telegramUri=Uri.parse("tg://resolve?domain=cyberf6623wbot&text="+encoded);
                     Intent intent=new Intent(Intent.ACTION_VIEW,telegramUri);
