@@ -3,6 +3,8 @@ package ai.jarvis.mobile;
 import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
 import android.net.Uri;
 import android.provider.MediaStore;
 import android.os.Bundle;
@@ -31,6 +33,14 @@ public class MainActivity extends Activity {
     private TextToSpeech nativeTts;
     private boolean nativeTtsReady=false;
     private String pendingNativeSpeech=null;
+    private final BroadcastReceiver voiceStatusReceiver=new BroadcastReceiver(){
+        @Override public void onReceive(android.content.Context context,Intent intent){
+            if(intent==null||web==null)return;
+            boolean active=intent.getBooleanExtra("active",false);
+            String status=intent.getStringExtra("status");
+            web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged("+active+","+org.json.JSONObject.quote(status==null?"":status)+")",null);
+        }
+    };
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -60,6 +70,9 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        IntentFilter voiceFilter=new IntentFilter("ai.jarvis.mobile.VOICE_STATUS");
+        if(android.os.Build.VERSION.SDK_INT>=33)registerReceiver(voiceStatusReceiver,voiceFilter,android.content.Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(voiceStatusReceiver,voiceFilter);
         nativeTts=new TextToSpeech(this,status->runOnUiThread(()->{
             if(status==TextToSpeech.SUCCESS&&nativeTts!=null){
                 int language=nativeTts.setLanguage(new Locale("ru","RU"));
@@ -114,8 +127,7 @@ public class MainActivity extends Activity {
             }
             Intent intent=new Intent(this,AlwaysOnVoiceService.class);
             if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.O)startForegroundService(intent);else startService(intent);
-            // Do not mark the UI as active here: the service reports successful startup itself.
-            if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged(true,'Запрос запуска отправлен Android. Проверяю запуск службы…')",null);
+            if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged(false,'Android получил команду запуска. Жду подтверждения голосовой службы…')",null);
         } catch(SecurityException e) {
             android.util.Log.e("JarvisVoice","Foreground service security exception",e);
             showVoiceStartError("Android запретил запуск микрофона в фоне. Разрешите микрофон и запуск фоновой службы в настройках приложения.");
@@ -170,6 +182,6 @@ public class MainActivity extends Activity {
             if(startVoiceAfterPermission){if(granted)startVoiceService();else if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,'Доступ к микрофону не предоставлен')",null);}
         }
     }
-    @Override protected void onDestroy(){if(nativeTts!=null){nativeTts.stop();nativeTts.shutdown();nativeTts=null;}super.onDestroy();}
+    @Override protected void onDestroy(){try{unregisterReceiver(voiceStatusReceiver);}catch(Exception ignored){}if(nativeTts!=null){nativeTts.stop();nativeTts.shutdown();nativeTts=null;}super.onDestroy();}
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
 }
