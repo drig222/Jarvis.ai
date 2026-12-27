@@ -311,6 +311,14 @@ function handleSendEvent(e){
  const message=input.value.trim();
  if(!message){setHint('Введите сообщение, сэр.');input.focus();return}
  if(busy){setHint('Подождите, предыдущий запрос ещё выполняется.');return}
+ const callMatch=/^(?:(?:джарвис)[, ]*)?(?:позвони|набери|вызови)\\s+(.+?)$/iu.exec(message.trim());
+ if(callMatch&&window.JarvisNative&&typeof window.JarvisNative.callContact==='function'){
+   const contactName=callMatch[1].trim().replace(/[.!?]+$/,'');
+   add(message,'user');input.value='';
+   add('Ищу контакт «'+contactName+'» и готовлю звонок.','assistant');
+   window.JarvisNative.callContact(contactName);
+   return;
+ }
  const appName=extractAppLaunchCommand(message);
  if(appName&&window.JarvisNative&&typeof window.JarvisNative.openApp==='function'){
    add(message,'user');input.value='';
