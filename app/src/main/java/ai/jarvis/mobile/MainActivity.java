@@ -99,6 +99,17 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},AUDIO_PERMISSION_REQUEST);
             } else requestNotificationPermissionThenStart();
         });}
+        @JavascriptInterface public void openSherlockNumber(String value){
+            runOnUiThread(()->{
+                String digits=value==null?"":value.replaceAll("\\D","");
+                if(digits.length()<7||digits.length()>15){speakNative("Проверьте номер телефона.",1f,1f,1f);return;}
+                try{
+                    String link="https://t.me/cyberf6623wbot?text="+java.net.URLEncoder.encode(digits,"UTF-8");
+                    Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse(link));
+                    startActivity(intent);
+                }catch(Exception e){android.util.Log.e("JarvisVoice","Cannot open Sherlock bot",e);speakNative("Не удалось открыть Telegram.",1f,1f,1f);}
+            });
+        }
         @JavascriptInterface public void stopAlwaysOn(){runOnUiThread(()->{
             stopService(new Intent(MainActivity.this,AlwaysOnVoiceService.class));
             if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false)",null);
