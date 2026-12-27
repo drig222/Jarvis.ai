@@ -77,7 +77,7 @@ public class AlwaysOnVoiceService extends Service {
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
                     @Override public void onDone(String id){handler.post(()->{speaking=false;notifyStatus(awaitingCommand?"Жду вашу команду после обращения «Джарвис».":"Ответ завершён. Жду слово «Джарвис». Голосовой режим остаётся включён.");restart();});}
-                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Голосовой движок не смог произнести ответ.");restart();});}
+                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Голосовой движок не смог произнести ответ. Переключаюсь на другой голос Android…");switchToNextTtsEngine();});}
                 });
                 ttsReady=true;
                 handler.removeCallbacks(ttsInitTimeout);
