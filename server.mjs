@@ -116,18 +116,6 @@ function formatRussianTime(timeZone) {
   return result + '.';
 }
 
-async function weatherWebsiteFallback(city) {
-  const query = 'погода ' + city + ' сейчас температура ощущается влажность ветер';
-  const results = await searchWeb(query);
-  if (!results.length) return null;
-  const lines = [
-    'Основной погодный сервис не ответил. Вот что удалось найти на погодных сайтах по запросу «' + city + '»:',
-    ...results.slice(0,6).map((x,i) => (i+1) + '. ' + x.title + (x.snippet ? '\n' + x.snippet : '') + '\nИсточник: ' + x.url),
-    'Важно: это поисковые фрагменты страниц, а не подтверждённые измерения в реальном времени. Откройте источник, чтобы проверить время обновления.'
-  ];
-  return {answer:lines.join('\n\n'),source:'weather-web-fallback',sources:results.slice(0,6).map(({title,url,site})=>({title,url,site}))};
-}
-
 async function searchWeb(query){
  const q=String(query||'').slice(0,300);
  const headers={'User-Agent':'Mozilla/5.0 (compatible; JARVIS/1.0)'};
@@ -256,7 +244,7 @@ const server = http.createServer(async (req,res) => {
         if (!geoRes.ok) throw new Error('Geocoding request failed');
         const geo = await geoRes.json();
         const place = (geo.results||[]).find(x=>/Ор[её]л/i.test(x.name||'')&&x.country_code==='RU') || geo.results?.[0];
-        if (!place) { const fallback=await weatherWebsiteFallback(city); if(fallback) return send(res,200,fallback); return send(res,200,{answer:'Не смог найти город «' + city + '» ни в погодном сервисе, ни на сайтах. Назовите город ещё раз, пожалуйста.'}); }
+        if (!place) return send(res,200,{answer:'Не удалось определить город «' + city + '» в погодном сервисе. Назовите город ещё раз, пожалуйста.',source:'weather-unavailable'});
         const parts = [];
         const localTime = formatRussianTime(place.timezone);
         if (asksTime) parts.push('В городе ' + place.name + ' сейчас ' + localTime + '.');
@@ -271,15 +259,7 @@ const server = http.createServer(async (req,res) => {
         return send(res,200,{answer:parts.join(' ')});
       } catch (error) {
         console.error('Weather/time primary source failed:', error?.message || error);
-        if (asksWeather) {
-          try {
-            const fallback=await weatherWebsiteFallback(city);
-            if(fallback) return send(res,200,fallback);
-          } catch (fallbackError) {
-            console.error('Weather website fallback failed:', fallbackError?.message || fallbackError);
-          }
-        }
-        return send(res,502,{error:'Не удалось получить данные о времени или погоде ни через основной сервис, ни через сайты. Проверьте интернет и попробуйте ещё раз.'});
+        return send(res,502,{error:asksWeather ? 'Сейчас не удалось получить актуальные данные о погоде. Попробуйте немного позже.' : 'Сейчас не удалось получить данные о времени. Проверьте подключение и попробуйте ещё раз.'});
       }
     }
 
