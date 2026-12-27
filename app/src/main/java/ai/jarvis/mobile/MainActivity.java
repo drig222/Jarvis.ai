@@ -107,9 +107,28 @@ public class MainActivity extends Activity {
     }
     private void launchVoiceService(){
         startVoiceAfterCallPermission=false;
-        Intent intent=new Intent(this,AlwaysOnVoiceService.class);
-        if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.O)startForegroundService(intent);else startService(intent);
-        if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(true)",null);
+        try {
+            if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                showVoiceStartError("Android не выдал разрешение на микрофон. Откройте настройки приложения → Разрешения → Микрофон.");
+                return;
+            }
+            Intent intent=new Intent(this,AlwaysOnVoiceService.class);
+            if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.O)startForegroundService(intent);else startService(intent);
+            // Do not mark the UI as active here: the service reports successful startup itself.
+            if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged(true,'Запрос запуска отправлен Android. Проверяю запуск службы…')",null);
+        } catch(SecurityException e) {
+            android.util.Log.e("JarvisVoice","Foreground service security exception",e);
+            showVoiceStartError("Android запретил запуск микрофона в фоне. Разрешите микрофон и запуск фоновой службы в настройках приложения.");
+        } catch(IllegalStateException e) {
+            android.util.Log.e("JarvisVoice","Foreground service state exception",e);
+            showVoiceStartError("Android не разрешил запуск службы сейчас. Откройте J.A.R.V.I.S. на экране и повторите запуск.");
+        } catch(Exception e) {
+            android.util.Log.e("JarvisVoice","Cannot start voice service",e);
+            showVoiceStartError("Не удалось запустить голосовую службу: "+e.getClass().getSimpleName());
+        }
+    }
+    private void showVoiceStartError(String message){
+        if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,"+org.json.JSONObject.quote(message)+")",null);
     }
 
     private void openImagePicker() {
