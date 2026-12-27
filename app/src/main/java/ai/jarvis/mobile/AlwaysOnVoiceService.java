@@ -191,10 +191,31 @@ public class AlwaysOnVoiceService extends Service {
                         handlePhrase(partial);
                         return;
                     }
-                    if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)notifyStatus("Нет разрешения на микрофон.");
-                    else if(e==SpeechRecognizer.ERROR_NETWORK||e==SpeechRecognizer.ERROR_NETWORK_TIMEOUT)notifyStatus("Нет связи с распознаванием речи. Повторяю попытку…");
-                    else notifyStatus("Фраза не распознана (код "+e+"). Слушаю снова — повторите.");
-                    if(running&&!speaking)handler.postDelayed(AlwaysOnVoiceService.this::startRecognition,1300);
+                    long retryDelay;
+                    if(e==SpeechRecognizer.ERROR_CLIENT){
+                        retryDelay=2500;
+                        notifyStatus("Сбой службы распознавания Android (код 5). Перезапускаю микрофон…");
+                    }else if(e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT){
+                        retryDelay=700;
+                        notifyStatus("Не разобрал слова (код "+e+"). Скажите чуть ближе к микрофону…");
+                    }else if(e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY){
+                        retryDelay=1800;
+                        notifyStatus("Распознаватель занят. Перезапускаю…");
+                    }else if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){
+                        retryDelay=5000;
+                        notifyStatus("Нет разрешения на микрофон.");
+                    }else{
+                        retryDelay=2500;
+                        notifyStatus("Ошибка распознавания Android (код "+e+"). Повторяю запуск…");
+                    }
+                    if(running&&!speaking){
+                        handler.postDelayed(()->{
+                            if(!running||speaking)return;
+                            try{if(recognizer!=null){recognizer.cancel();recognizer.destroy();}}catch(Exception ignored){}
+                            recognizer=null;
+                            startRecognition();
+                        },retryDelay);
+                    }
                 }
                 public void onResults(Bundle b){
                     handler.removeCallbacks(recognitionWatchdog);
