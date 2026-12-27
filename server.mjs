@@ -173,6 +173,8 @@ const server = http.createServer(async (req,res) => {
       }
       return send(res,502,{error:'Не удалось связаться с системой. Проверьте подключение и попробуйте ещё раз, сэр.'});
     }
+    // The chat response has already been completed; do not fall through to the 404 handler.
+    return;
   }
   return send(res,404,{error:'Страница или API-маршрут не найдены.'});
 });
