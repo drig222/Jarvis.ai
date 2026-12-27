@@ -200,7 +200,7 @@ public class AlwaysOnVoiceService extends Service {
             String clean=token.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$","");
             if(clean.isEmpty()){offset+=token.length()+1;continue;}
             for(String wake:wakeWords){
-                if(clean.equals(wake)||editDistanceAtMostOne(clean,wake)){
+                if(clean.equals(wake)||editDistanceAtMostOne(clean,wake)<=1){
                     return offset+token.length();
                 }
             }
