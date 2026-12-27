@@ -480,10 +480,47 @@ public class AlwaysOnVoiceService extends Service {
             // Package names vary between TikTok regional and Lite builds. Try known
             // variants, then inspect launcher activities and their visible labels.
             if(tikTok){
-                String[] candidates={"com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go"};
+                String[] candidates={"com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.trill.go","com.zhiliaoapp.musically.m"};
                 for(String candidate:candidates){
-                    launch=pm.getLaunchIntentForPackage(candidate);
-                    if(launch!=null){packageName=candidate;break;}
+                    try{
+                        pm.getPackageInfo(candidate,0);
+                        packageName=candidate;
+                        launch=pm.getLaunchIntentForPackage(candidate);
+                        if(launch==null){
+                            Intent query=new Intent(Intent.ACTION_MAIN);
+                            query.addCategory(Intent.CATEGORY_LAUNCHER);
+                            query.setPackage(candidate);
+                            List<android.content.pm.ResolveInfo> matches=pm.queryIntentActivities(query,0);
+                            if(!matches.isEmpty()&&matches.get(0).activityInfo!=null){
+                                launch=new Intent(Intent.ACTION_MAIN);
+                                launch.addCategory(Intent.CATEGORY_LAUNCHER);
+                                launch.setClassName(candidate,matches.get(0).activityInfo.name);
+                            }
+                        }
+                        if(launch!=null)break;
+                    }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+                }
+                // Last resort: search every visible installed app by package and label,
+                // including regional and carrier-distributed TikTok variants.
+                if(launch==null){
+                    for(android.content.pm.ApplicationInfo app:pm.getInstalledApplications(0)){
+                        String pkg=app.packageName==null?"":app.packageName.toLowerCase(Locale.ROOT);
+                        String appLabel=String.valueOf(pm.getApplicationLabel(app)).toLowerCase(new Locale("ru","RU")).replace("ё","е");
+                        String compactLabel=appLabel.replaceAll("[^\\p{L}\\p{N}]","");
+                        if(!pkg.contains("musically")&&!pkg.contains("tiktok")&&!compactLabel.contains("tiktok")&&!compactLabel.contains("тикток"))continue;
+                        Intent query=new Intent(Intent.ACTION_MAIN);
+                        query.addCategory(Intent.CATEGORY_LAUNCHER);
+                        query.setPackage(app.packageName);
+                        List<android.content.pm.ResolveInfo> matches=pm.queryIntentActivities(query,0);
+                        if(!matches.isEmpty()&&matches.get(0).activityInfo!=null){
+                            packageName=app.packageName;
+                            label=String.valueOf(pm.getApplicationLabel(app));
+                            launch=new Intent(Intent.ACTION_MAIN);
+                            launch.addCategory(Intent.CATEGORY_LAUNCHER);
+                            launch.setClassName(app.packageName,matches.get(0).activityInfo.name);
+                            break;
+                        }
+                    }
                 }
             }else if(packageName!=null)launch=pm.getLaunchIntentForPackage(packageName);
             if(launch==null){
@@ -496,14 +533,9 @@ public class AlwaysOnVoiceService extends Service {
                     String appLabel=String.valueOf(info.loadLabel(pm)).toLowerCase(new Locale("ru","RU")).replace("ё","е");
                     String compactLabel=appLabel.replaceAll("[^\\p{L}\\p{N}]","");
                     String compactPkg=pkg.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
-                    boolean match;
-                    if(tikTok){
-                        match=compactLabel.contains("tiktok")||compactLabel.contains("тикток")
-                            ||compactPkg.contains("musically")||compactPkg.contains("tiktok")
-                            ||compactPkg.contains("ssandroidugctrill");
-                    }else{
-                        match=compactLabel.equals(normalized)||compactLabel.contains(normalized);
-                    }
+                    boolean match=tikTok
+                        ? compactLabel.contains("tiktok")||compactLabel.contains("тикток")||compactPkg.contains("musically")||compactPkg.contains("tiktok")||compactPkg.contains("ssandroidugctrill")
+                        : compactLabel.equals(normalized)||compactLabel.contains(normalized);
                     if(match){
                         packageName=pkg;
                         label=info.loadLabel(pm).toString();
