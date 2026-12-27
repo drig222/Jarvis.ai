@@ -563,7 +563,7 @@ public class AlwaysOnVoiceService extends Service {
     }
     private boolean isLiveInfoRequest(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
-        return q.matches(".*(погод|температур|дожд|снег|ветер|прогноз|сколько.*врем(?:я|ени)|котор.*час|сейчас.*время|время.*в).*");
+        return q.matches(".*(погод|температур|дожд|снег|ветер|прогноз|сколько.*врем(?:я|ени)|котор.*час|сейчас.*время|время.*в|проверь.*(номер|телефон)|проверить.*(номер|телефон)|пробей.*(номер|телефон)|информация о.*(номер|телефон)).*");
     }
     private boolean isWebSearchRequest(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
