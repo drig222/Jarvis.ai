@@ -127,7 +127,7 @@ public class AlwaysOnVoiceService extends Service {
                 });
                 ttsReady=true;
                 handler.removeCallbacks(ttsInitTimeout);
-                notifyStatus("Русский голос подключён.");
+                notifyStatus("Голос готов. Слушаю команду «Джарвис».");
                 if(pendingSpeech!=null){String queued=pendingSpeech;pendingSpeech=null;speakNow(queued);}
             }),engineName);
             handler.removeCallbacks(ttsInitTimeout);
