@@ -97,7 +97,7 @@ public class AlwaysOnVoiceService extends Service {
                     shutdownTts();initTtsEngine();return;
                 }
                 tts.setSpeechRate(1.0f);
-                if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
                     @Override public void onDone(String id){handler.post(()->{speaking=false;notifyStatus(awaitingCommand?"Слушаю следующую фразу.":"Ответ завершён. Слушаю дальше.");restart();});}
@@ -486,6 +486,9 @@ public class AlwaysOnVoiceService extends Service {
         Bundle params=new Bundle();
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,1.0f);
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_PAN,0.0f);
+        // Force TTS onto the audible media stream on Android builds that route
+        // the default TTS stream to a muted system/notification channel.
+        params.putInt(TextToSpeech.Engine.KEY_PARAM_STREAM,AudioManager.STREAM_MUSIC);
         int result=tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
         if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Не удалось запустить голос. Переключаюсь на другой движок Android…");handler.post(this::switchToNextTtsEngine);}
     }
