@@ -20,7 +20,8 @@ public class AlwaysOnVoiceService extends Service {
     private SpeechRecognizer recognizer;
     private TextToSpeech tts;
     private PowerManager.WakeLock wakeLock;
-    private boolean running=false, speaking=false;
+    private boolean running=false, speaking=false, awaitingCommand=false;
+    private final Runnable commandTimeout=()->{if(awaitingCommand){awaitingCommand=false;say("Время ожидания команды истекло, сэр.");}};
     private final Handler handler=new Handler(Looper.getMainLooper());
 
     @Override public void onCreate(){
@@ -71,7 +72,10 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
-            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3);
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,900);
             recognizer.startListening(i);
         }catch(Exception e){Log.e(TAG,"recognition start failed",e);handler.postDelayed(this::startRecognition,2500);}
     }
@@ -80,11 +84,25 @@ public class AlwaysOnVoiceService extends Service {
         String low=p.toLowerCase(new Locale("ru","RU")).replace("ё","е");
         int at=low.indexOf("джарвис");
         int en=low.indexOf("jarvis");
-        if(at<0|| (en>=0&&en<at))at=en;
-        if(at<0){restart();return;}
-        String command=p.substring(Math.min(p.length(),at+(at==en?6:7))).trim();
-        command=command.replaceFirst("^[,.:;\\s]+","");
-        if(command.isEmpty()){say("Я слушаю, сэр. Повторите команду.");return;}
+        if(at<0 || (en>=0&&en<at))at=en;
+        String command;
+        if(at>=0){
+            awaitingCommand=false;
+            handler.removeCallbacks(commandTimeout);
+            command=p.substring(Math.min(p.length(),at+(at==en?6:7))).trim();
+            command=command.replaceFirst("^[,.:;\\s]+","");
+        } else if(awaitingCommand){
+            awaitingCommand=false;
+            handler.removeCallbacks(commandTimeout);
+            command=p;
+        } else {restart();return;}
+        if(command.isEmpty()){
+            awaitingCommand=true;
+            handler.removeCallbacks(commandTimeout);
+            handler.postDelayed(commandTimeout,12000);
+            say("Слушаю команду, сэр.");
+            return;
+        }
         final String text=command;
         new Thread(()->askServer(text)).start();
     }
@@ -100,15 +118,17 @@ public class AlwaysOnVoiceService extends Service {
             int status=c.getResponseCode();
             InputStream in=status>=200&&status<300?c.getInputStream():c.getErrorStream();
             ByteArrayOutputStream buffer=new ByteArrayOutputStream();byte[] chunk=new byte[8192];int count;while((count=in.read(chunk))!=-1)buffer.write(chunk,0,count);String raw=buffer.toString("UTF-8");
-            if(!raw.isEmpty()&&raw.trim().startsWith("{")) answer=new JSONObject(raw).optString("answer",new JSONObject(raw).optString("error","Не удалось получить ответ."));
-            else {
+            if(!raw.isEmpty()&&raw.trim().startsWith("{")){
+                JSONObject json=new JSONObject(raw);
+                answer=json.optString("answer",json.optString("error","Не удалось получить ответ."));
+            } else if(raw.contains("data:")){
                 StringBuilder out=new StringBuilder();
                 for(String line:raw.split("\\r?\\n")) if(line.startsWith("data:")){
                     String d=line.substring(5).trim();if("[DONE]".equals(d))continue;
                     try{JSONObject j=new JSONObject(d);String piece=j.optJSONObject("choices")!=null?j.getJSONArray("choices").getJSONObject(0).optJSONObject("delta").optString("content",""):"";out.append(piece);}catch(Exception ignored){}
                 }
-                answer=out.length()>0?out.toString():"Сервис не вернул ответ.";
-            }
+                answer=out.length()>0?out.toString():raw.trim();
+            } else answer=raw.trim().isEmpty()?"Сервис не вернул ответ.":raw.trim();
             c.disconnect();
         }catch(Exception e){Log.e(TAG,"API request failed",e);answer="Не удалось связаться с сервером. Проверьте интернет."; }
         final String result=answer;
@@ -116,7 +136,14 @@ public class AlwaysOnVoiceService extends Service {
     }
     private void say(String text){
         speaking=true;
-        if(tts!=null){tts.setSpeechRate(0.98f);tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,"jarvis-answer");handler.postDelayed(()->{speaking=false;restart();},Math.min(45000,Math.max(3500,text.length()*75L)));}
+        if(tts!=null){
+            tts.setSpeechRate(1.0f);
+            Bundle params=new Bundle();
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,1.0f);
+            params.putFloat(TextToSpeech.Engine.KEY_PARAM_PAN,0.0f);
+            tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-answer");
+            handler.postDelayed(()->{speaking=false;restart();},Math.min(60000,Math.max(4500,text.length()*85L)));
+        }
         else {speaking=false;restart();}
     }
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
