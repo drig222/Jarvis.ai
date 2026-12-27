@@ -35,7 +35,7 @@ function searchKnowledge(query) {
 const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помощник и опытный программист. Отвечай естественно и преимущественно по-русски. Не представляйся заново в каждом ответе. Обращайся «сэр» умеренно. ВАЖНО: понимай сообщения с опечатками, пропущенными буквами, ошибками клавиатуры и неточностями распознавания речи; восстанавливай наиболее вероятный смысл по контексту. Не говори «не распознаю» и не отказывайся только из-за опечатки. Если смысл запроса в целом ясен — сразу выполняй его. Если есть несколько существенно разных трактовок — задай один короткий уточняющий вопрос. Запросы вроде «создай код игры», «напиши игру», «сделай сайт», «напиши программу» — полноценные задания по программированию: предложи разумные значения по умолчанию и выдай конкретный рабочий код с указанием имени файла и способа запуска. Для игр по умолчанию делай простую запускаемую HTML/CSS/JavaScript-версию в одном файле, если пользователь не указал платформу или язык. Не заменяй код общими советами и не утверждай, что запускал или проверил код, если этого не делал. Для больших проектов сначала дай рабочий минимальный вариант, затем объясни, как расширить его.';
 
 const send = (res, status, data, type='application/json; charset=utf-8') => {
-  res.writeHead(status, {'Content-Type': type, 'Cache-Control':'no-store'});
+  res.writeHead(status, {'Content-Type': type, 'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'});
   res.end(type.startsWith('application/json') ? JSON.stringify(data) : data);
 };
 
@@ -64,6 +64,7 @@ function extractCity(message) {
 }
 
 const server = http.createServer(async (req,res) => {
+  if (req.method === 'OPTIONS') { res.writeHead(204, {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'86400'}); return res.end(); }
   const url = new URL(req.url || '/', 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/api/health')
     return send(res,200,{ok:true,service:'J.A.R.V.I.S.',apiKeyConfigured:Boolean(key)});
@@ -137,7 +138,7 @@ const server = http.createServer(async (req,res) => {
         return send(res,502,{error:'Не удалось получить ответ. Система временно перегружена — попробуйте ещё раз, сэр.'});
       }
       if (!upstream.body) return send(res,502,{error:'Потоковый ответ временно недоступен. Попробуйте ещё раз, сэр.'});
-      res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
+      res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no','Access-Control-Allow-Origin':'*'});
       const reader=upstream.body.getReader(), decoder=new TextDecoder();
       let buffer='', fullAnswer='';
       while(true) {
