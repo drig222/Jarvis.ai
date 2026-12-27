@@ -189,15 +189,20 @@ public class MainActivity extends Activity {
         });}
     }
     private String normalizeContactSearch(String value){
-        String v=value==null?"":value.toLowerCase(new Locale("ru")).replaceAll("[^\\p{L}\\p{N}]","");
-        if(v.equals("папе")||v.equals("папы")||v.equals("папу")||v.equals("папой"))return "папа";
-        if(v.equals("маме")||v.equals("мамы")||v.equals("маму")||v.equals("мамой"))return "мама";
+        String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е").replaceAll("[^\p{L}\p{N}]","");
+        if(v.matches("мам.*"))return "мама";
+        if(v.matches("пап.*"))return "папа";
+        if(v.matches("бабуш.*|бабул.*"))return "бабушка";
+        if(v.matches("дедуш.*|дедул.*"))return "дедушка";
         return v;
     }
     private void performContactCall(String name){
         android.database.Cursor cursor=null;
         try{
-            String wanted=normalizeContactSearch(name);
+            String cleaned=name==null?"":name.toLowerCase(new Locale("ru","RU")).replace("ё","е")
+                .replaceFirst("^(моей|моему|мою|моего|моим|мой|моя)\\s+","")
+                .replaceFirst("^(?:контакту|контакт)\\s+","").trim();
+            String wanted=normalizeContactSearch(cleaned);
             if(wanted.isEmpty()){speakNative("Скажите имя контакта ещё раз.",1f,1f,1f);return;}
             cursor=getContentResolver().query(
                 android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -210,7 +215,7 @@ public class MainActivity extends Activity {
                     String candidate=normalizeContactSearch(display);
                     if(candidateNumber==null||candidateNumber.trim().isEmpty())continue;
                     if(candidate.equals(wanted)){matchedName=display;number=candidateNumber;break;}
-                    if(partialNumber==null&&(candidate.startsWith(wanted)||wanted.startsWith(candidate)||candidate.contains(wanted)||wanted.contains(candidate))){
+                    if(partialNumber==null&&(candidate.startsWith(wanted)||wanted.startsWith(candidate)||candidate.contains(wanted))){
                         partialName=display;partialNumber=candidateNumber;
                     }
                 }
