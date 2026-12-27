@@ -313,7 +313,7 @@ public class AlwaysOnVoiceService extends Service {
                 "позвони","набери","включи","выключи","остановись","отмена",
                 "сколько","почему","зачем","как работает","помоги","повтори",
                 "переведи","посчитай","реши задачу","напомни","который час",
-                "следующий вопрос","да","нет","первый","второй","третий"));
+                "следующий вопрос","проверь номер","проверить номер","номер телефона","да","нет","первый","второй","третий"));
             i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,2300);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
