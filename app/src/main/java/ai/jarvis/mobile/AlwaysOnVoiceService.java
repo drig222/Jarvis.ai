@@ -487,7 +487,7 @@ public class AlwaysOnVoiceService extends Service {
 
     private String normalizeSpokenContact(String value){
         String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е")
-            .replaceAll("[^\p{L}\p{N}]","").trim();
+            .replaceAll("[^\\p{L}\\p{N}]","").trim();
         v=v.replaceFirst("^(моей|моему|мою|моего|моим|мой|моя|моих|пожалуйста)+","");
         if(v.matches("мам.*"))return "мама";
         if(v.matches("пап.*"))return "папа";
