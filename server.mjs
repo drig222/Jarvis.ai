@@ -66,19 +66,15 @@ const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помо�
 function decodeHtml(value=''){return value.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');}
 function stripHtml(value=''){return decodeHtml(value.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')).trim();}
 async function searchWeb(query){
- const endpoint='https://html.duckduckgo.com/html/?q='+encodeURIComponent(query.slice(0,300));
- const response=await fetch(endpoint,{headers:{'User-Agent':'Mozilla/5.0 (compatible; JARVIS/1.0)'},signal:AbortSignal.timeout(12000)});
- if(!response.ok)throw new Error('Поисковый сервис ответил '+response.status);
- const html=await response.text(), results=[];
- const pattern=/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<(?:a|div)[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div)>/gi;
- for(const match of html.matchAll(pattern)){
-   let link=decodeHtml(match[1]);try{const parsed=new URL(link,'https://duckduckgo.com');const redirect=parsed.searchParams.get('uddg');if(redirect)link=decodeURIComponent(redirect);else if(!/^https?:\/\//i.test(link))continue;}catch{continue}
-   if(!/^https?:\/\//i.test(link))continue;
-   const title=stripHtml(match[2]),snippet=stripHtml(match[3]);
-   if(title&&snippet&&!results.some(x=>x.url===link))results.push({title,url:link,snippet});
-   if(results.length>=5)break;
- }
- return results;
+ const q=String(query||'').slice(0,300);
+ const headers={'User-Agent':'Mozilla/5.0 (compatible; JARVIS/1.0)'};
+ const providers=await Promise.allSettled([
+  (async()=>{const r=await fetch('https://html.duckduckgo.com/html/?q='+encodeURIComponent(q),{headers,signal:AbortSignal.timeout(12000)});if(!r.ok)throw new Error('DuckDuckGo '+r.status);const html=await r.text(),out=[];const re=/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>[\\s\\S]*?<(?:a|div)[^>]*class="result__snippet"[^>]*>([\\s\\S]*?)<\\/(?:a|div)>/gi;for(const m of html.matchAll(re)){let url=decodeHtml(m[1]);try{const u=new URL(url,'https://duckduckgo.com');url=u.searchParams.get('uddg')?decodeURIComponent(u.searchParams.get('uddg')):url;}catch{}if(/^https?:\\/\\//i.test(url)){const title=stripHtml(m[2]),snippet=stripHtml(m[3]);if(title&&snippet)out.push({title,url,snippet,site:'DuckDuckGo'});}if(out.length>=5)break;}return out;})(),
+  (async()=>{const r=await fetch('https://www.bing.com/search?format=rss&q='+encodeURIComponent(q),{headers,signal:AbortSignal.timeout(12000)});if(!r.ok)throw new Error('Bing '+r.status);const xml=await r.text(),out=[];for(const m of xml.matchAll(/<item>([\\s\\S]*?)<\\/item>/gi)){const block=m[1],get=t=>{const x=block.match(new RegExp('<'+t+'>([\\\\s\\\\S]*?)<\\\\/'+t+'>','i'));return x?decodeHtml(x[1].replace(/<!\\[CDATA\\[|\\]\\]>/g,'')):''};const title=get('title'),url=get('link'),snippet=get('description');if(title&&url&&/^https?:\\/\\//i.test(url))out.push({title,url,snippet,site:'Bing'});if(out.length>=5)break;}return out;})(),
+  (async()=>{const r=await fetch('https://ru.wikipedia.org/w/api.php?action=query&list=search&srsearch='+encodeURIComponent(q)+'&srprop=snippet&format=json&origin=*&srlimit=4',{headers,signal:AbortSignal.timeout(9000)});if(!r.ok)throw new Error('Wikipedia '+r.status);const data=await r.json();return (data.query?.search||[]).map(x=>({title:x.title,url:'https://ru.wikipedia.org/wiki/'+encodeURIComponent(x.title.replace(/ /g,'_')),snippet:stripHtml(x.snippet||''),site:'Wikipedia'}));})()
+ ]);
+ const all=[];for(const p of providers)if(p.status==='fulfilled')all.push(...p.value);
+ const seen=new Set();return all.filter(x=>{if(seen.has(x.url))return false;seen.add(x.url);return true;}).slice(0,10);
 }
 
 const send = (res, status, data, type='application/json; charset=utf-8') => {
@@ -96,8 +92,7 @@ function extractCity(message) {
     .replace(/\b(?:в|во|для|по|там|сейчас|щас|сегодня|завтра|мне|городе|городу|город)\b/ig, ' ')
     .replace(/[?!.:,;]/g, ' ').replace(/\s+/g, ' ').trim();
   const aliases = {
-    'арле':'Arles', 'арль':'Arles', 'арльс':'Arles',
-    'орле':'Орёл', 'орел':'Орёл',
+    'орле':'Орёл, Россия', 'орел':'Орёл, Россия', 'орёл':'Орёл, Россия', 'городе орле':'Орёл, Россия',
     'москве':'Москва', 'санкт петербурге':'Санкт-Петербург',
     'петербурге':'Санкт-Петербург', 'спб':'Санкт-Петербург',
     'питере':'Санкт-Петербург', 'казани':'Казань',
@@ -139,10 +134,10 @@ const server = http.createServer(async (req,res) => {
     if (asksWeather || asksTime) {
       const city = extractCity(message);
       try {
-        const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=ru&format=json', {signal:AbortSignal.timeout(9000)});
+        const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=10&language=ru&format=json', {signal:AbortSignal.timeout(9000)});
         if (!geoRes.ok) throw new Error('Geocoding request failed');
         const geo = await geoRes.json();
-        const place = geo.results?.[0];
+        const place = (geo.results||[]).find(x=>/Ор[её]л/i.test(x.name||'')&&x.country_code==='RU') || geo.results?.[0];
         if (!place) return send(res,200,{answer:'Не смог найти город «' + city + '». Назовите город ещё раз, пожалуйста.'});
         const parts = [];
         const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:place.timezone,hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
@@ -173,13 +168,14 @@ const server = http.createServer(async (req,res) => {
     if (Date.now() < freeModelRateLimitedUntil && !imageData && parsed.research !== true)
       return send(res,200,{answer:offlineFallback(message),source:'offline-fallback'});
 
+    const wantsWebSearch = parsed.research===true || /(?:найди|найти|поищи|поищите|поиск(?:ай)?|ищи|информаци[юя].*(?:сайт|интернет|источник)|в интернете|в сети|на разных сайтах|последни[ея] новост|актуальн\w* (?:данн|информац)|источники|сравни.*сайт)/i.test(normalized);
     let webSources=[];
-    if(parsed.research===true){
+    if(wantsWebSearch){
       try{webSources=await searchWeb(message);}
       catch(error){console.error('Web search failed:',error.message);return send(res,502,{error:'Не удалось выполнить поиск по сайтам. Попробуйте ещё раз или выключите поиск в меню «＋».'});}
       if(!webSources.length)return send(res,200,{answer:'Поиск не нашёл подходящих страниц по этому запросу. Попробуйте уточнить тему или переформулировать запрос.',sources:[]});
     }
-    const researchContext=webSources.length?'\\n\\nРЕЗУЛЬТАТЫ ПОИСКА В ИНТЕРНЕТЕ (используй как источники, сопоставь сведения и не выдумывай факты):\\n'+webSources.map((x,i)=>(i+1)+'. '+x.title+'\\nURL: '+x.url+'\\nФрагмент: '+x.snippet).join('\\n\\n')+'\\n\\nВ конце ответа добавь раздел «Источники» со ссылками на реально использованные URL. Если источники расходятся, укажи это. Не утверждай, что прочитал полные страницы: поиск вернул заголовки и фрагменты.':'';
+    const researchContext=webSources.length?'\\n\\nРЕЗУЛЬТАТЫ ПОИСКА В ИНТЕРНЕТЕ (используй как источники, сопоставь сведения и не выдумывай факты):\\n'+webSources.map((x,i)=>(i+1)+'. '+x.title+' ('+x.site+')\\nURL: '+x.url+'\\nФрагмент: '+x.snippet).join('\\n\\n')+'\\n\\nВ конце ответа добавь раздел «Источники» со ссылками на реально использованные URL. Если источники расходятся, укажи это. Не утверждай, что прочитал полные страницы: поиск вернул заголовки и фрагменты.':'';
     const voicePrompt='Ты — J.A.R.V.I.S., быстрый разговорный ИИ-помощник. Отвечай естественно, по-русски и прямо на вопрос. Для голосового диалога отвечай максимально быстро и кратко: обычно 1–2 короткими предложениями, без вступления, повторов и лишних деталей. Для простого вопроса — один прямой ответ. Если запрос понятен с учётом контекста и возможных ошибок распознавания речи — сразу отвечай, не проси повторить. Если действительно не хватает важной детали — задай один короткий вопрос. Обращайся «сэр» редко. Не выдумывай факты.';
     const messages=[{role:'system',content:(parsed.voice===true?voicePrompt:prompt)+(parsed.research?'\\nДля интернет-поиска используй только предоставленные найденные источники, давай ссылки и отмечай ограничения.':'')}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
