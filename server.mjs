@@ -14,6 +14,19 @@ const send = (res, status, data, type='application/json; charset=utf-8') => {
   res.end(type.startsWith('application/json') ? JSON.stringify(data) : data);
 };
 
+function extractCity(message) {
+  let city = message
+    .replace(/^(?:а\s+)?(?:скажи\s+)?/i, '')
+    .replace(/\b(?:котор(?:ый|ое)\s+час|сколько\s+(?:сейчас\s+)?времени|сколько\s+время|время\s+(?:сейчас|щас)|час(?:ы)?\s+сейчас)\b/ig, ' ')
+    .replace(/\b(?:погод[ауые]?|температур[ауые]?|дожд[ья]?|снег|ветер|прогноз)\b/ig, ' ')
+    .replace(/\b(?:в|во|для|по|там|сейчас|щас|сегодня|завтра|мне)\b/ig, ' ')
+    .replace(/[?!.:,;]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  city = city.replace(/^(?:в|во)\s+/i, '').trim();
+  return city.length > 1 && city.length <= 80 ? city : 'Frankfurt';
+}
+
 const server = http.createServer(async (req,res) => {
   const url = new URL(req.url || '/', 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/api/health')
@@ -27,29 +40,29 @@ const server = http.createServer(async (req,res) => {
     let body='';
     try { for await (const chunk of req) { body += chunk; if (body.length > 65536) throw new Error('Слишком большой запрос'); } }
     catch(e) { return send(res,400,{error:e.message}); }
-    let parsed; try { parsed=JSON.parse(body || '{}'); } catch { return send(res,400,{error:'Некорректный JSON.'}); }
+    let parsed;
+    try { parsed=JSON.parse(body || '{}'); } catch { return send(res,400,{error:'Некорректный JSON.'}); }
     const message = typeof parsed.message === 'string' ? parsed.message.trim() : '';
     if (!message) return send(res,400,{error:'Пустое сообщение.'});
-    // Быстрые локальные ответы на вопросы о времени и погоде — без ожидания LLM.
+
     const normalized = message.toLocaleLowerCase('ru-RU');
     const asksWeather = /(погод|температур|дожд|снег|ветер|прогноз)/i.test(normalized);
-    const asksTime = /(который час|сколько времени|местное время|время сейчас)/i.test(normalized);
+    const asksTime = /(котор(?:ый|ое)\s+час|сколько\s+(?:сейчас\s+)?времени|сколько\s+время|время\s+(?:сейчас|щас)|час(?:ы)?\s+сейчас|время\s+там)/i.test(normalized);
+
     if (asksWeather || asksTime) {
-      let city = message
-        .replace(/^(.*?)(погод[ауы]?|температур[ауы]?|дожд[ья]?|снег|ветер|прогноз|который час|сколько времени|местное время|время сейчас)/i, '')
-        .replace(/^(в|во|для|по)\\s+/i, '').replace(/[?!.]/g, '').trim();
-      city = city.replace(/^(сейчас|сегодня|завтра)\\s+/i, '').trim();
-      if (!city || city.length > 80) city = 'Frankfurt';
+      const city = extractCity(message);
       try {
         const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=ru&format=json', {signal:AbortSignal.timeout(9000)});
+        if (!geoRes.ok) throw new Error('Geocoding request failed');
         const geo = await geoRes.json();
         const place = geo.results?.[0];
-        if (!place) return send(res,200,{answer:'Не смог найти этот город. Назовите город ещё раз, пожалуйста.'});
+        if (!place) return send(res,200,{answer:'Не смог найти город «' + city + '». Назовите город ещё раз, пожалуйста.'});
         const parts = [];
         const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:place.timezone,hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
-        if (asksTime) parts.push('В ' + place.name + ' сейчас ' + localTime + '.');
+        if (asksTime) parts.push('В городе ' + place.name + ' сейчас ' + localTime + '.');
         if (asksWeather) {
           const wxRes = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto', {signal:AbortSignal.timeout(9000)});
+          if (!wxRes.ok) throw new Error('Weather request failed');
           const wx = await wxRes.json();
           const c = wx.current;
           const descriptions = {0:'ясно',1:'преимущественно ясно',2:'переменная облачность',3:'пасмурно',45:'туман',48:'изморозь',51:'небольшая морось',53:'морось',55:'сильная морось',61:'небольшой дождь',63:'дождь',65:'сильный дождь',71:'небольшой снег',73:'снег',75:'сильный снег',80:'ливень',81:'сильные ливни',82:'очень сильные ливни',95:'гроза',96:'гроза с градом',99:'сильная гроза с градом'};
@@ -57,9 +70,10 @@ const server = http.createServer(async (req,res) => {
         }
         return send(res,200,{answer:parts.join(' ')});
       } catch {
-        return send(res,502,{error:'Не удалось получить данные о времени или погоде. Попробуйте ещё раз.'});
+        return send(res,502,{error:'Не удалось получить данные о времени или погоде. Проверьте подключение сервера и попробуйте ещё раз.'});
       }
     }
+
     const messages=[{role:'system',content:prompt}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
@@ -69,15 +83,18 @@ const server = http.createServer(async (req,res) => {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.5,max_tokens:500}),\n        signal:AbortSignal.timeout(25000)
+        body:JSON.stringify({model,messages,temperature:0.5,max_tokens:500}),
+        signal:AbortSignal.timeout(25000)
       });
       const data=await upstream.json().catch(()=>({}));
       if (!upstream.ok) return send(res,502,{error:'Ошибка OpenRouter: '+(data?.error?.message || upstream.status)});
       const answer=data.choices?.[0]?.message?.content;
-      const textAnswer=typeof answer==='string'?answer:Array.isArray(answer)?answer.map(p=>p.text||'').join('\\n'):'';
+      const textAnswer=typeof answer==='string'?answer:Array.isArray(answer)?answer.map(p=>p.text||'').join('\n'):'';
       if (!textAnswer.trim()) return send(res,502,{error:'OpenRouter не вернул текстовый ответ.'});
       return send(res,200,{answer:textAnswer.trim()});
-    } catch { return send(res,502,{error:'Не удалось связаться с сервисом OpenRouter.'}); }
+    } catch {
+      return send(res,502,{error:'Не удалось связаться с сервисом OpenRouter.'});
+    }
   }
   return send(res,404,{error:'Страница или API-маршрут не найдены.'});
 });
