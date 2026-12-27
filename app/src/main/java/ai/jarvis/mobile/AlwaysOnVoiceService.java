@@ -481,6 +481,23 @@ public class AlwaysOnVoiceService extends Service {
             // variants, then inspect launcher activities and their visible labels.
             if(tikTok){
                 String[] candidates={"com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.trill.go","com.zhiliaoapp.musically.m"};
+                // Try package-scoped launch intents before discovery APIs, which Android may filter.
+                for(String candidate:candidates){
+                    try{
+                        Intent directLaunch=new Intent(Intent.ACTION_MAIN);
+                        directLaunch.addCategory(Intent.CATEGORY_LAUNCHER);
+                        directLaunch.setPackage(candidate);
+                        directLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(directLaunch);
+                        say("Открываю TikTok, сэр.");
+                        Log.i(TAG,"TikTok launched directly: "+candidate);
+                        return true;
+                    }catch(android.content.ActivityNotFoundException ignored){
+                        Log.d(TAG,"No TikTok launcher for "+candidate);
+                    }catch(Exception launchError){
+                        Log.w(TAG,"Direct TikTok launch failed for "+candidate,launchError);
+                    }
+                }
                 for(String candidate:candidates){
                     try{
                         pm.getPackageInfo(candidate,0);
