@@ -51,6 +51,25 @@ function searchKnowledge(query) {
   return scored.map(x=>x.item);
 }
 
+function cleanAnswer(value) {
+  return String(value || '')
+    .replace(/```[\\w-]*\\s*([\\s\\S]*?)```/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/!\\[([^\\]]*)\\]\\((https?:\\/\\/[^)]+)\\)/g, '$1 — $2')
+    .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)(?:\\s+"[^"]*")?\\)/g, '$1 — $2')
+    .replace(/^\\s{0,3}#{1,6}\\s*/gm, '')
+    .replace(/^\\s{0,3}>\\s?/gm, '')
+    .replace(/^\\s*[-+*]\\s+/gm, '')
+    .replace(/^\\s*\\d+[.)]\\s+/gm, '')
+    .replace(/(\\*\\*|__)(.*?)\\1/g, '$2')
+    .replace(/(\\*|_)(.*?)\\1/g, '$2')
+    .replace(/~~(.*?)~~/g, '$1')
+    .replace(/^\\s*[-*_]{3,}\\s*$/gm, '')
+    .replace(/[ \\t]+\\n/g, '\\n')
+    .replace(/\\n{3,}/g, '\\n\\n')
+    .trim();
+}
+
 function offlineFallback(message) {
   const results = searchKnowledge(message);
   if (results.length) {
@@ -230,8 +249,9 @@ const server = http.createServer(async (req,res) => {
       }
       buffer+=decoder.decode();
       if(buffer.startsWith('data:')) { const payload=buffer.slice(5).trim(); if(payload && payload!=='[DONE]') { try { const event=JSON.parse(payload); const delta=event.choices?.[0]?.delta?.content ?? event.choices?.[0]?.message?.content; const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>typeof p==='string'?p:(p.text||'')).join(''):''; if(piece){fullAnswer+=piece;} } catch {} } }
-      if(!fullAnswer.trim() && !res.destroyed) res.end('Модель не вернула текстовый ответ. Попробуйте отправить запрос ещё раз.');
-      else if(!res.destroyed) res.end();
+      const finalAnswer = cleanAnswer(fullAnswer);
+      if(!finalAnswer && !res.destroyed) res.end('Модель не вернула текстовый ответ. Попробуйте отправить запрос ещё раз.');
+      else if(!res.destroyed) res.end(finalAnswer);
     } catch (error) {
       console.error('Chat request failed:', error?.message || error);
       // Once streaming headers are sent, never attempt to send a second JSON response.
