@@ -36,6 +36,8 @@ public class AlwaysOnVoiceService extends Service {
     private final Handler handler=new Handler(Looper.getMainLooper());
 
     private boolean ttsInitializationStarted=false;
+    private volatile String lastPartialTranscript="";
+    private volatile boolean phraseHandled=false;
     private final Runnable recognitionWatchdog=()->{
         if(running&&!speaking&&recognizer!=null){
             Log.w(TAG,"Recognition watchdog: no final result after speech");
@@ -166,6 +168,8 @@ public class AlwaysOnVoiceService extends Service {
     }
     private void startRecognition(){
         if(!running||speaking)return;
+        lastPartialTranscript="";
+        phraseHandled=false;
         try{
             if(recognizer!=null){recognizer.destroy();recognizer=null;}
             if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,5000);return;}
@@ -175,16 +179,46 @@ public class AlwaysOnVoiceService extends Service {
                 public void onBeginningOfSpeech(){handler.removeCallbacks(recognitionWatchdog);handler.postDelayed(recognitionWatchdog,10000);notifyStatus("Распознаю вашу фразу…");}
                 public void onRmsChanged(float r){}
                 public void onBufferReceived(byte[] b){}
-                public void onEndOfSpeech(){handler.removeCallbacks(recognitionWatchdog);notifyStatus("Речь закончена. Обрабатываю…");}
+                public void onEndOfSpeech(){handler.removeCallbacks(recognitionWatchdog);notifyStatus("Речь закончена. Обрабатываю распознанный текст…");}
                 public void onError(int e){
                     handler.removeCallbacks(recognitionWatchdog);
                     Log.w(TAG,"SpeechRecognizer error="+e);
+                    if(!phraseHandled&&!lastPartialTranscript.trim().isEmpty()){
+                        phraseHandled=true;
+                        String partial=lastPartialTranscript.trim();
+                        Log.i(TAG,"Using partial recognition after error "+e+": "+partial);
+                        notifyStatus("Распознал фразу: "+partial+". Отправляю запрос…");
+                        handlePhrase(partial);
+                        return;
+                    }
                     if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)notifyStatus("Нет разрешения на микрофон.");
                     else if(e==SpeechRecognizer.ERROR_NETWORK||e==SpeechRecognizer.ERROR_NETWORK_TIMEOUT)notifyStatus("Нет связи с распознаванием речи. Повторяю попытку…");
+                    else notifyStatus("Фраза не распознана (код "+e+"). Слушаю снова — повторите.");
                     if(running&&!speaking)handler.postDelayed(AlwaysOnVoiceService.this::startRecognition,1300);
                 }
-                public void onResults(Bundle b){handler.removeCallbacks(recognitionWatchdog);ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty()){String chosen=a.get(0);for(String candidate:a){if(hasWakeWord(candidate)){chosen=candidate;break;}}Log.i(TAG,"Recognized: "+chosen);notifyStatus("Распознано: "+chosen);handlePhrase(chosen);}else restart();}
-                public void onPartialResults(Bundle b){}
+                public void onResults(Bundle b){
+                    handler.removeCallbacks(recognitionWatchdog);
+                    if(phraseHandled)return;
+                    ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    String chosen=(a!=null&&!a.isEmpty())?a.get(0):lastPartialTranscript;
+                    if(a!=null)for(String candidate:a){if(hasWakeWord(candidate)){chosen=candidate;break;}}
+                    if(chosen!=null&&!chosen.trim().isEmpty()){
+                        phraseHandled=true;
+                        Log.i(TAG,"Recognized: "+chosen);
+                        notifyStatus("Распознано: "+chosen+". Отправляю запрос…");
+                        handlePhrase(chosen);
+                    }else{
+                        notifyStatus("Не удалось разобрать фразу. Слушаю снова.");
+                        restart();
+                    }
+                }
+                public void onPartialResults(Bundle b){
+                    ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if(a!=null&&!a.isEmpty()){
+                        lastPartialTranscript=a.get(0);
+                        Log.d(TAG,"Partial recognition: "+lastPartialTranscript);
+                    }
+                }
                 public void onEvent(int t,Bundle p){}
             });
             Intent i=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
