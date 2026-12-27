@@ -44,7 +44,7 @@ public class AlwaysOnVoiceService extends Service {
                 if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
-                    @Override public void onDone(String id){handler.post(()->{speaking=false;restart();});}
+                    @Override public void onDone(String id){handler.post(()->{speaking=false;awaitingCommand=true;handler.removeCallbacks(commandTimeout);handler.postDelayed(commandTimeout,30000);notifyStatus("Слушаю продолжение разговора ещё 30 секунд.");restart();});}
                     @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Ошибка озвучивания. Проверьте движок речи и громкость.");restart();});}
                 });
             } else notifyStatus("Не удалось запустить синтез речи Android.");
