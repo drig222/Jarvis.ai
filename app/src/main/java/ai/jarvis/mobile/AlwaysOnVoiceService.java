@@ -27,7 +27,9 @@ public class AlwaysOnVoiceService extends Service {
     private PowerManager.WakeLock wakeLock;
     private boolean running=false, speaking=false, awaitingCommand=false, ttsReady=false;
     private String pendingSpeech=null;
-    private final Runnable ttsInitTimeout=()->{if(!ttsReady)notifyStatus("Голосовой движок Tecno не отвечает. Нажмите «Установить голос» в уведомлении, выберите Google Speech Services и русский язык, затем перезапустите голосовой режим.");};
+    private final ArrayList<String> ttsEngineNames=new ArrayList<>();
+    private int ttsEngineIndex=0, ttsInitGeneration=0;
+    private final Runnable ttsInitTimeout=()->{if(!ttsReady){notifyStatus("Основной голос не отвечает. Переключаюсь на другой установленный движок…");tryNextTtsEngine();}};
     private final JSONArray chatHistory=new JSONArray();
     private final ArrayList<PhoneMatch> pendingCallMatches=new ArrayList<>();
     private final Runnable commandTimeout=()->{if(awaitingCommand){awaitingCommand=false;say("Время ожидания команды истекло, сэр.");}};
@@ -39,29 +41,55 @@ public class AlwaysOnVoiceService extends Service {
         PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
         wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
         wakeLock.acquire();
-        tts=new TextToSpeech(this,status->{
-            handler.post(()->{
-                handler.removeCallbacks(ttsInitTimeout);
-                if(status!=TextToSpeech.SUCCESS){ttsReady=false;notifyStatus("Android не запустил синтез речи. Проверьте движок «Преобразование текста в речь».");return;}
+        try{
+            List<TextToSpeech.EngineInfo> installed=new TextToSpeech(this).getEngines();
+            for(TextToSpeech.EngineInfo info:installed)if(info!=null&&info.name!=null)ttsEngineNames.add(info.name);
+        }catch(Exception e){Log.w(TAG,"Cannot enumerate TTS engines",e);}
+        initTtsEngine();
+        handler.postDelayed(ttsInitTimeout,12000);
+    }
+    private void initTtsEngine(){
+        if(ttsEngineIndex>=ttsEngineNames.size()){
+            ttsReady=false;
+            notifyStatus("Не найден рабочий голосовой движок. Откройте настройки Android → Преобразование текста в речь и установите любой русский голос.");
+            return;
+        }
+        final String engineName=ttsEngineNames.get(ttsEngineIndex++);
+        final int generation=++ttsInitGeneration;
+        try{
+            notifyStatus("Запускаю голосовой движок: "+engineName);
+            tts=new TextToSpeech(this,status->handler.post(()->{
+                if(generation!=ttsInitGeneration)return;
+                if(status!=TextToSpeech.SUCCESS){shutdownTts();initTtsEngine();return;}
                 int languageStatus=tts.setLanguage(new Locale("ru","RU"));
                 if(languageStatus==TextToSpeech.LANG_MISSING_DATA||languageStatus==TextToSpeech.LANG_NOT_SUPPORTED){
-                    ttsReady=false;
-                    notifyStatus("Не установлен русский голос. Откройте настройки Android → Спец. возможности → Преобразование текста в речь и скачайте русский.");
-                    return;
+                    shutdownTts();initTtsEngine();return;
                 }
                 tts.setSpeechRate(1.0f);
                 if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
                     @Override public void onDone(String id){handler.post(()->{speaking=false;awaitingCommand=true;handler.removeCallbacks(commandTimeout);handler.postDelayed(commandTimeout,30000);notifyStatus("Слушаю продолжение разговора ещё 30 секунд.");restart();});}
-                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Android не смог озвучить ответ. Проверьте русский голос в настройках.");restart();});}
+                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Голосовой движок не смог произнести ответ.");restart();});}
                 });
                 ttsReady=true;
-                notifyStatus("Русский голос готов.");
+                handler.removeCallbacks(ttsInitTimeout);
+                notifyStatus("Русский голос готов: "+engineName);
                 if(pendingSpeech!=null){String queued=pendingSpeech;pendingSpeech=null;speakNow(queued);}
-            });
-        });
-        handler.postDelayed(ttsInitTimeout,12000);
+            }));
+            handler.removeCallbacks(ttsInitTimeout);
+            handler.postDelayed(ttsInitTimeout,12000);
+        }catch(Exception e){Log.e(TAG,"TTS engine init failed: "+engineName,e);shutdownTts();initTtsEngine();}
+    }
+    private void tryNextTtsEngine(){
+        if(ttsReady)return;
+        handler.removeCallbacks(ttsInitTimeout);
+        shutdownTts();
+        initTtsEngine();
+    }
+    private void shutdownTts(){
+        ttsReady=false;
+        if(tts!=null){try{tts.stop();tts.shutdown();}catch(Exception ignored){}tts=null;}
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent!=null && "STOP".equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
