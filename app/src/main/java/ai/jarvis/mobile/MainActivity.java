@@ -20,12 +20,14 @@ public class MainActivity extends Activity {
     private static final int AUDIO_PERMISSION_REQUEST = 4102;
     private static final int FILE_CHOOSER_REQUEST = 4103;
     private static final int CALL_PERMISSION_REQUEST = 4104;
+    private static final int NOTIFICATION_PERMISSION_REQUEST = 4105;
     private WebView web;
     private PermissionRequest pendingAudioRequest;
     private ValueCallback<Uri[]> pendingFileCallback;
     private Uri pendingCameraUri;
     private boolean startVoiceAfterPermission=false;
     private boolean startVoiceAfterCallPermission=false;
+    private boolean startVoiceAfterNotificationPermission=false;
     private TextToSpeech nativeTts;
     private boolean nativeTtsReady=false;
     private String pendingNativeSpeech=null;
@@ -76,7 +78,7 @@ public class MainActivity extends Activity {
             if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                 startVoiceAfterPermission=true;
                 requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},AUDIO_PERMISSION_REQUEST);
-            } else startVoiceService();
+            } else requestNotificationPermissionThenStart();
         });}
         @JavascriptInterface public void stopAlwaysOn(){runOnUiThread(()->{
             stopService(new Intent(MainActivity.this,AlwaysOnVoiceService.class));
@@ -91,16 +93,17 @@ public class MainActivity extends Activity {
         Bundle params=new Bundle();params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,Math.max(0f,Math.min(1f,volume)));
         nativeTts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
     }
+    private void requestNotificationPermissionThenStart(){
+        if(android.os.Build.VERSION.SDK_INT>=33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            startVoiceAfterNotificationPermission=true;
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_PERMISSION_REQUEST);
+        } else launchVoiceService();
+    }
     private void startVoiceService(){
         startVoiceAfterPermission=false;
-        boolean contacts=checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
-        boolean calls=checkSelfPermission(android.Manifest.permission.CALL_PHONE)==android.content.pm.PackageManager.PERMISSION_GRANTED;
-        if(!contacts||!calls){
-            startVoiceAfterCallPermission=true;
-            requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.CALL_PHONE},CALL_PERMISSION_REQUEST);
-            return;
-        }
-        launchVoiceService();
+        // Contacts and phone permissions are only needed for calling, not for voice listening.
+        requestNotificationPermissionThenStart();
     }
     private void launchVoiceService(){
         startVoiceAfterCallPermission=false;
@@ -133,6 +136,12 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
         if(requestCode==CALL_PERMISSION_REQUEST){
             startVoiceAfterCallPermission=false;
+            launchVoiceService();
+            return;
+        }
+        if(requestCode==NOTIFICATION_PERMISSION_REQUEST){
+            startVoiceAfterNotificationPermission=false;
+            // Android allows foreground microphone services even if notification permission is denied.
             launchVoiceService();
             return;
         }
