@@ -697,14 +697,14 @@ public class AlwaysOnVoiceService extends Service {
     private String offlineVoiceAnswer(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
         if(isTimeRequest(q)){
-            String city=q.replaceAll("^(джарвис[, ]*)?","").replaceAll("сколько\\s+(сейчас\\s+)?врем(?:я|ени)"," ").replaceAll("котор(ый|ое)\\s+(сейчас\\s+)?час"," ").replaceAll("сейчас\\s+время|время"," ").replaceAll("\\b(в|во|городе|город|сейчас|щас|там|скажи|пожалуйста)\\b"," ").replaceAll("[?!.:,;]"," ").replaceAll("\\s+"," ").trim();
+            String city=q.replaceAll("^(джарвис[, ]*)?","").replaceAll("сколько\\s+(сейчас\\s+)?врем(?:я|ени)"," ").replaceAll("котор(ый|ое)\\s+(сейчас\\s+)?час"," ").replaceAll("(?:точн\\p{L}*\\s+)?текущ\\p{L}*\\s+врем\\p{L}*|сейчас\\s+время|время"," ").replaceAll("\\b(в|во|городе|город|сейчас|щас|там|скажи|пожалуйста)\\b"," ").replaceAll("[?!.:,;]"," ").replaceAll("\\s+"," ").trim();
             Map<String,String> zones=new HashMap<>();
             zones.put("орле","Europe/Moscow");zones.put("орёл","Europe/Moscow");zones.put("орел","Europe/Moscow");zones.put("москве","Europe/Moscow");zones.put("париже","Europe/Paris");zones.put("амстердаме","Europe/Amsterdam");zones.put("лондоне","Europe/London");zones.put("берлине","Europe/Berlin");zones.put("риме","Europe/Rome");zones.put("мадриде","Europe/Madrid");zones.put("стамбуле","Europe/Istanbul");zones.put("нью йорке","America/New_York");zones.put("токио","Asia/Tokyo");zones.put("дубае","Asia/Dubai");
-            String zone=zones.get(city);
+            String zone=city.isEmpty()?TimeZone.getDefault().getID():zones.get(city);
             if(zone==null)return "Сэр, этого города пока нет в моём автономном справочнике часовых поясов. При подключении к интернету я определю его автоматически.";
             java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("HH:mm, EEEE, d MMMM",new Locale("ru","RU"));
             fmt.setTimeZone(TimeZone.getTimeZone(zone));
-            return "В городе "+city+" сейчас "+fmt.format(new Date())+".";
+            return (city.isEmpty()?"По местному времени телефона сейчас ":"В городе "+city+" сейчас ")+fmt.format(new Date())+".";
         }
         if(q.matches(".*(как дела|как ты|как поживаешь).*"))return "Всё хорошо, сэр. Я работаю в автономном режиме и готов помочь. А у вас как дела?";
         if(q.matches(".*(привет|здравствуй|добрый день|доброе утро|добрый вечер).*"))return "Здравствуйте, сэр. Я на связи. Чем могу помочь?";
@@ -714,6 +714,10 @@ public class AlwaysOnVoiceService extends Service {
         if(q.matches(".*(спасибо|благодарю).*"))return "Всегда пожалуйста, сэр. Я остаюсь в автономном режиме и продолжаю ждать команду.";
         if(q.matches(".*(пока|до свидания).*"))return "До встречи, сэр. Я остаюсь в режиме ожидания ключевого слова «Джарвис».";
         return "Я услышал вас, сэр. Сейчас включён автономный режим: могу поддержать простой диалог и помочь с типовыми задачами из локальных материалов. Уточните предмет или продиктуйте условие задачи.";
+    }
+    private boolean isWeatherRequest(String question){
+        String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
+        return q.matches(".*(погод|температур|дожд|снег|ветер|прогноз|сколько градусов).*");
     }
     private boolean isLiveInfoRequest(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
@@ -729,7 +733,18 @@ public class AlwaysOnVoiceService extends Service {
     }
     private void askServer(String question){
         // Offline answers are local and must never wait for network access.
-        if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&!isLiveInfoRequest(question)&&!isWebSearchRequest(question)){
+        boolean offlineMode=getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false);
+        if(offlineMode&&isTimeRequest(question)){
+            String result=offlineVoiceAnswer(question);
+            synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
+            handler.post(()->say(result));
+            return;
+        }
+        if(offlineMode&&isWeatherRequest(question)){
+            handler.post(()->say("Сэр, актуальная погода требует подключения к интернету. Включите интернет и повторите вопрос; автономный режим останется включённым."));
+            return;
+        }
+        if(offlineMode&&!isLiveInfoRequest(question)&&!isWebSearchRequest(question)){
             String result=offlineVoiceAnswer(question);
             synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
             handler.post(()->say(result));
