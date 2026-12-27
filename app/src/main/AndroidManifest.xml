@@ -10,14 +10,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
-    <queries>
-        <package android:name="com.zhiliaoapp.musically"/>
-        <package android:name="com.ss.android.ugc.trill"/>
-        <package android:name="com.zhiliaoapp.musically.go"/>
-        <package android:name="com.ss.android.ugc.trill.go"/>
-        <package android:name="com.zhiliaoapp.musically.m"/>
-    </queries>
-    <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="J.A.R.V.I.S." android:usesCleartextTraffic="false">
+   <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="J.A.R.V.I.S." android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
