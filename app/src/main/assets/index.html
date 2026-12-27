@@ -100,8 +100,8 @@ function makeChat(){return{id:String(Date.now())+'-'+Math.random().toString(36).
 function loadChats(){try{const data=JSON.parse(localStorage.getItem(CHAT_STORE_KEY)||'[]');if(Array.isArray(data))conversations=data.filter(x=>x&&Array.isArray(x.messages)).map(x=>({...x,messages:x.messages.filter(m=>m&&!(m.role==='assistant'&&typeof m.content==='string'&&/^(?:Как решать учебные задачи: инструкция|Чтобы помочь с конкретной задачей, J)/u.test(m.content)))})).slice(0,60)}catch{conversations=[]}if(!conversations.length)conversations=[makeChat()];activeChatId=conversations[0].id;try{localStorage.setItem(CHAT_STORE_KEY,JSON.stringify(conversations))}catch{}}
 function saveCurrentChat(){const item=conversations.find(x=>x.id===activeChatId);if(!item)return;item.updatedAt=Date.now();const first=item.messages.find(m=>m.role==='user'&&m.content);if(first&&item.title==='Новый чат')item.title=first.content.replace(/^Реши задачу на прикреплённой фотографии.*$/,'Задача по фотографии').replace(/\s+/g,' ').trim().slice(0,48)||'Новый чат';conversations.sort((a,b)=>b.updatedAt-a.updatedAt);conversations=conversations.slice(0,60);try{localStorage.setItem(CHAT_STORE_KEY,JSON.stringify(conversations))}catch{setHint('Память устройства заполнена: не удалось сохранить историю чатов')}renderChatList();}
 function renderChatList(){const list=$('chatList');if(!list)return;list.innerHTML='';if(!conversations.length){list.innerHTML='<div class="history-empty">Пока нет сохранённых чатов</div>';return}for(const item of conversations){const btn=document.createElement('button');btn.type='button';btn.className='history-item'+(item.id===activeChatId?' active':'');btn.textContent=item.title||'Новый чат';btn.title=btn.textContent;btn.addEventListener('click',()=>{openChat(item.id);setHistoryOpen(false)});list.append(btn)}}
-function openChat(id){const item=conversations.find(x=>x.id===id);if(!item)return;activeChatId=id;history=item.messages.filter(m=>m.role==='user'||m.role==='assistant').slice(-24).map(m=>({role:m.role,content:m.content}));chat.innerHTML='';for(const m of item.messages)chat.append(renderMessage(m.content,m.role==='user'?'user':'assistant'));if(!item.messages.length)add('Система активна. Готов к работе, сэр.','assistant');scrollPageIfNearBottom();renderChatList();}
-function startNewChat(){if(busy){setHint('Сначала дождитесь ответа J.A.R.V.I.S.');return}const item=makeChat();conversations.unshift(item);activeChatId=item.id;history=[];chat.innerHTML='';add('Система активна. Новый чат готов, сэр.','assistant');renderChatList();setHistoryOpen(false);input.focus()}
+function openChat(id){const item=conversations.find(x=>x.id===id);if(!item)return;activeChatId=id;history=item.messages.filter(m=>m.role==='user'||m.role==='assistant').slice(-24).map(m=>({role:m.role,content:m.content}));chat.innerHTML='';for(const m of item.messages)chat.append(renderMessage(m.content,m.role==='user'?'user':'assistant'));if(!item.messages.length)add('Готов к работе, сэр.','assistant');scrollPageIfNearBottom();renderChatList();}
+function startNewChat(){if(busy){setHint('Сначала дождитесь ответа J.A.R.V.I.S.');return}const item=makeChat();conversations.unshift(item);activeChatId=item.id;history=[];chat.innerHTML='';add('Готов к работе, сэр.','assistant');renderChatList();setHistoryOpen(false);input.focus()}
 loadChats();
 function readSavedMode(){try{return localStorage.getItem('jarvis-mode')||'online'}catch{return 'online'}}
 let workMode=readSavedMode();
@@ -119,7 +119,7 @@ function renderMessage(text,role){
  el.append(who,actions,body);if(role!=='user'&&/```html[\s\S]*?```/i.test(String(text))){const preview=document.createElement('button');preview.type='button';preview.className='msg-preview';preview.textContent='▶ Открыть HTML-проект';preview.addEventListener('click',()=>{const match=String(body.textContent).match(/```html\s*([\s\S]*?)```/i);if(!match)return;const frame=document.createElement('iframe');frame.className='msg-preview-frame';frame.setAttribute('sandbox','allow-scripts');frame.srcdoc=match[1];el.append(frame);preview.remove()});el.append(preview)}return el;
 }
 function add(text,role){const el=renderMessage(text,role);chat.append(el);const saved=conversations.find(x=>x.id===activeChatId);if(saved){saved.messages.push({role:role==='user'?'user':'assistant',content:String(text)});if(saved.messages.length>160)saved.messages=saved.messages.slice(-160);saveCurrentChat()}while(chat.children.length>80)chat.firstElementChild.remove();scrollPageIfNearBottom()}
-if(!chat.children.length)add('Система активна. Готов к работе, сэр.','assistant');
+if(!chat.children.length)add('Готов к работе, сэр.','assistant');
 function setHint(text){$('hint').textContent=text}
 function setHistoryOpen(open){const drawer=$('historyDrawer'),backdrop=$('historyBackdrop');drawer.classList.toggle('open',open);drawer.setAttribute('aria-hidden',String(!open));backdrop.hidden=!open;document.body.style.overflow=open?'hidden':''} $('openHistory').addEventListener('click',()=>setHistoryOpen(true));$('closeHistory').addEventListener('click',()=>setHistoryOpen(false));$('historyBackdrop').addEventListener('click',()=>setHistoryOpen(false));document.addEventListener('keydown',e=>{if(e.key==='Escape')setHistoryOpen(false)});
 let voiceLoadAttempts=0,voiceLoadTimer=null,voiceLoadFinished=false;
@@ -304,10 +304,10 @@ function handleNativeCommand(text){
    if(ok)speak(confirmation);
    return true;
  }
- const callMatch=/^(?:(?:джарвис|джарис)[, ]*)?(?:позвони|набери|вызови)\s+(.+?)$/iu.exec(text.trim());
+ const callMatch=/^(?:(?:джарвис|джарис)[, ]*)?(?:(?:пожалуйста)\s+)?(?:(?:можешь|можно|давай)\s+)?(?:позвони|позвонить|набери|набрать|вызови)\s+(.+?)$/iu.exec(text.trim());
  if(callMatch&&window.JarvisNative&&typeof window.JarvisNative.callContact==='function'){
-   const contactName=callMatch[1].trim().replace(/^(?:(?:моему|моей|моим)\s+)?(?:контакту|контакт)\s+/iu,'').replace(/[.!?]+$/,'').trim();
-   add(text,'user');add('Сэр, сейчас запрошу разрешение на контакты и телефон, затем найду «'+contactName+'» и начну звонок.','assistant');
+   const contactName=callMatch[1].trim().replace(/^(?:(?:моему|моей|моим|мою|мой|моя)\s+)?(?:контакту|контакт)\s+/iu,'').replace(/^(?:моему|моей|моим|мою|мой|моя)\s+/iu,'').replace(/\s+(?:пожалуйста|сейчас)$/iu,'').replace(/[.!?]+$/,'').trim();
+   add(text,'user');add('Сэр, ищу контакт «'+contactName+'» в телефонной книге.','assistant');
    window.JarvisNative.callContact(contactName);
    return true;
  }
@@ -419,7 +419,7 @@ $('voiceSelect').addEventListener('change',e=>selectedVoice=e.target.value);
 $('rate').addEventListener('input',e=>$('rateValue').textContent=Number(e.target.value).toFixed(2)+'×');
 $('pitch').addEventListener('input',e=>$('pitchValue').textContent=Number(e.target.value).toFixed(2));
 $('volume').addEventListener('input',e=>$('volumeValue').textContent=Math.round(Number(e.target.value)*100)+'%');
-$('testVoice').addEventListener('click',()=>speak('Здравствуйте, сэр. Я Джарвис. Система готова к работе.'));
+$('testVoice').addEventListener('click',()=>speak('Готов к работе, сэр.'));
 $('backgroundVoice').addEventListener('click',()=>{
  if(!window.JarvisNative){$('backgroundVoiceStatus').textContent='Фоновый режим доступен в установленном Android-приложении, не в браузере.';return}
  const active=$('backgroundVoice').dataset.active==='yes';
