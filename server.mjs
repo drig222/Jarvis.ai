@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const key = process.env.OPENROUTER_API_KEY;
-const model = process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash';
+const model = process.env.OPENROUTER_MODEL || 'openrouter/free';
 
 const knowledge = [
   {title:'Как работает интернет',tags:['интернет','сеть','веб','сайт'],content:'Интернет — глобальная сеть соединённых компьютеров и серверов. Устройства обмениваются данными по сетевым протоколам. Веб-сайты обычно открываются через HTTP или HTTPS, а DNS преобразует доменные имена в IP-адреса.'},
