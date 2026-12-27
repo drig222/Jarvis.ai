@@ -185,7 +185,7 @@ const server = http.createServer(async (req,res) => {
         lines.push('Надёжных публичных упоминаний номера не найдено. Это не означает, что у номера нет владельца или жалоб.');
       }
       lines.push('Сведения о частном лице, паспортные данные, СНИЛС, ИНН, дата рождения, адреса и закрытые аккаунты не собираются. Проверяйте каждое совпадение по первоисточнику.');
-      return send(res,200,{answer:lines.join('\\n'),source:'phone-public-report',valid,possible,country,results:publicMatches.map(({title,url,site})=>({title,url,site}))});
+      return send(res,200,{answer:lines.join('\n'),source:'phone-public-report',valid,possible,country,results:publicMatches.map(({title,url,site})=>({title,url,site}))});
     }
     const asksWeather = /(погод|температур|дожд|снег|ветер|прогноз)/i.test(normalized);
     const asksTime = /(?:котор(?:ый|ое)\s+(?:сейчас\s+)?час|сколько\s+(?:(?:сейчас|щас)\s+)?врем(?:я|ени)|актуальн\w*\s+врем\w*|текущ\w*\s+врем\w*|врем\w*\s+(?:сейчас|щас|там)|час(?:ы)?\s+сейчас|сейчас\s+время|\bврем\w*\b)/i.test(normalized);
