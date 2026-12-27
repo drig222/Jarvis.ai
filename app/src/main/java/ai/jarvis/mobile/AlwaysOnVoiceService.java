@@ -41,7 +41,7 @@ public class AlwaysOnVoiceService extends Service {
     private final Runnable recognitionWatchdog=()->{
         if(running&&!speaking&&recognizer!=null&&!phraseHandled){
             Log.w(TAG,"Recognition watchdog: speech session timed out");
-            notifyStatus("Время прослушивания истекло. Перезапускаю микрофон…");
+            // Silent recovery; no transient error on screen.
             try{recognizer.cancel();recognizer.destroy();}catch(Exception ignored){}
             recognizer=null;
             handler.postDelayed(this::startRecognition,700);
@@ -50,7 +50,7 @@ public class AlwaysOnVoiceService extends Service {
     private final Runnable recognitionResultWatchdog=()->{
         if(running&&!speaking&&recognizer!=null&&!phraseHandled){
             Log.w(TAG,"Recognition watchdog: no final result after end of speech");
-            notifyStatus("Android не завершил распознавание. Перезапускаю микрофон…");
+            // Silent recovery after an incomplete result.
             try{recognizer.cancel();recognizer.destroy();}catch(Exception ignored){}
             recognizer=null;
             handler.postDelayed(this::startRecognition,700);
@@ -190,20 +190,20 @@ public class AlwaysOnVoiceService extends Service {
                 public void onReadyForSpeech(Bundle p){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.postDelayed(recognitionWatchdog,20000);
-                    notifyStatus("Слушаю. Говорите — обращение «Джарвис» не требуется.");
+                    // Keep listening status quiet.
                 }
                 public void onBeginningOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.postDelayed(recognitionWatchdog,20000);
-                    notifyStatus("Распознаю вашу фразу…");
+                    // No transient listening status.
                 }
                 public void onRmsChanged(float r){}
                 public void onBufferReceived(byte[] b){}
                 public void onEndOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
-                    handler.postDelayed(recognitionResultWatchdog,4000);
-                    notifyStatus("Речь закончена. Получаю результат распознавания…");
+                    handler.postDelayed(recognitionResultWatchdog,3000);
+                    // Wait without flashing status messages.
                 }
                 public void onError(int e){
                     handler.removeCallbacks(recognitionWatchdog);
@@ -219,20 +219,15 @@ public class AlwaysOnVoiceService extends Service {
                     }
                     long retryDelay;
                     if(e==SpeechRecognizer.ERROR_CLIENT){
-                        retryDelay=2500;
-                        notifyStatus("Сбой службы распознавания Android (код 5). Перезапускаю микрофон…");
+                        retryDelay=1200;
                     }else if(e==SpeechRecognizer.ERROR_NO_MATCH||e==SpeechRecognizer.ERROR_SPEECH_TIMEOUT){
-                        retryDelay=700;
-                        notifyStatus("Не разобрал слова (код "+e+"). Скажите чуть ближе к микрофону…");
+                        retryDelay=350;
                     }else if(e==SpeechRecognizer.ERROR_RECOGNIZER_BUSY){
-                        retryDelay=1800;
-                        notifyStatus("Распознаватель занят. Перезапускаю…");
+                        retryDelay=1000;
                     }else if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){
                         retryDelay=5000;
-                        notifyStatus("Нет разрешения на микрофон.");
                     }else{
-                        retryDelay=2500;
-                        notifyStatus("Ошибка распознавания Android (код "+e+"). Повторяю запуск…");
+                        retryDelay=1500;
                     }
                     if(running&&!speaking){
                         handler.postDelayed(()->{
@@ -256,7 +251,7 @@ public class AlwaysOnVoiceService extends Service {
                         notifyStatus("Распознано: "+chosen+". Отправляю запрос…");
                         handlePhrase(chosen);
                     }else{
-                        notifyStatus("Не удалось разобрать фразу. Слушаю снова.");
+                        // Ignore unrecognized audio silently.
                         restart();
                     }
                 }
@@ -276,9 +271,9 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,false);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1100);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,650);
-            notifyStatus("Слушаю. Говорите — слово «Джарвис» не нужно.");
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,900);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,500);
+            // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
             int systemVolume=audio.getStreamVolume(AudioManager.STREAM_SYSTEM);
