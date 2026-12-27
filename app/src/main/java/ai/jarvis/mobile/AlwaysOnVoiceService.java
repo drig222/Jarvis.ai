@@ -508,8 +508,11 @@ public class AlwaysOnVoiceService extends Service {
             .replaceFirst("^(?:контакту|контакт)\\s+","")
             .replaceAll("\\s+(?:пожалуйста|сейчас|быстро)$","").trim();
         if(target.isEmpty()){say("Кому позвонить, сэр?");return true;}
-        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
-            say("Для звонков разрешите доступ к контактам и телефону в настройках приложения.");return true;
+        // Reading the address book and placing a call are separate permissions.
+        // Do not block contact lookup just because CALL_PHONE has not been granted yet.
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
+            Log.w(TAG,"READ_CONTACTS is not granted in voice service");
+            say("У JARVIS нет разрешения на чтение контактов. Разрешите Контакты в настройках приложения.");return true;
         }
         String wanted=normalizeSpokenContact(target);
         ArrayList<PhoneMatch> matches=new ArrayList<>();
@@ -518,7 +521,11 @@ public class AlwaysOnVoiceService extends Service {
             cursor=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},
                 null,null,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" COLLATE LOCALIZED ASC");
-            if(cursor!=null)while(cursor.moveToNext()){
+            if(cursor==null){
+                Log.e(TAG,"Contacts provider returned a null cursor");
+                say("Не удалось открыть телефонную книгу. Проверьте разрешение Контакты и попробуйте ещё раз.");return true;
+            }
+            while(cursor.moveToNext()){
                 String name=cursor.getString(0),number=cursor.getString(1);
                 if(name==null||number==null||number.trim().isEmpty())continue;
                 String candidate=normalizeSpokenContact(name);
@@ -532,7 +539,13 @@ public class AlwaysOnVoiceService extends Service {
                 for(PhoneMatch m:matches)if(m.number.replaceAll("\\D","").equals(number.replaceAll("\\D",""))){duplicate=true;break;}
                 if(!duplicate)matches.add(new PhoneMatch(name,number));
             }
-        }catch(Exception e){Log.e(TAG,"contacts lookup failed",e);}
+        }catch(SecurityException e){
+            Log.e(TAG,"READ_CONTACTS was denied while querying contacts",e);
+            say("Android заблокировал чтение контактов. Проверьте разрешение Контакты для JARVIS.");return true;
+        }catch(Exception e){
+            Log.e(TAG,"contacts lookup failed",e);
+            say("Не удалось прочитать телефонную книгу. Попробуйте ещё раз.");return true;
+        }
         finally{if(cursor!=null)cursor.close();}
         if(matches.isEmpty()){say("Не нашёл контакт «"+target+"» с номером телефона. Проверьте, как он записан в телефонной книге, сэр.");return true;}
         if(matches.size()>1){
