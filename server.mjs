@@ -85,6 +85,18 @@ const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помо�
 
 function decodeHtml(value=''){return value.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');}
 function stripHtml(value=''){return decodeHtml(value.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')).trim();}
+async function weatherWebsiteFallback(city) {
+  const query = 'погода ' + city + ' сейчас температура ощущается влажность ветер';
+  const results = await searchWeb(query);
+  if (!results.length) return null;
+  const lines = [
+    'Основной погодный сервис не ответил. Вот что удалось найти на погодных сайтах по запросу «' + city + '»:',
+    ...results.slice(0,6).map((x,i) => (i+1) + '. ' + x.title + (x.snippet ? '\\n' + x.snippet : '') + '\\nИсточник: ' + x.url),
+    'Важно: это поисковые фрагменты страниц, а не подтверждённые измерения в реальном времени. Откройте источник, чтобы проверить время обновления.'
+  ];
+  return {answer:lines.join('\\n\\n'),source:'weather-web-fallback',sources:results.slice(0,6).map(({title,url,site})=>({title,url,site}))};
+}
+
 async function searchWeb(query){
  const q=String(query||'').slice(0,300);
  const headers={'User-Agent':'Mozilla/5.0 (compatible; JARVIS/1.0)'};
@@ -213,7 +225,7 @@ const server = http.createServer(async (req,res) => {
         if (!geoRes.ok) throw new Error('Geocoding request failed');
         const geo = await geoRes.json();
         const place = (geo.results||[]).find(x=>/Ор[её]л/i.test(x.name||'')&&x.country_code==='RU') || geo.results?.[0];
-        if (!place) return send(res,200,{answer:'Не смог найти город «' + city + '». Назовите город ещё раз, пожалуйста.'});
+        if (!place) { const fallback=await weatherWebsiteFallback(city); if(fallback) return send(res,200,fallback); return send(res,200,{answer:'Не смог найти город «' + city + '» ни в погодном сервисе, ни на сайтах. Назовите город ещё раз, пожалуйста.'}); }
         const parts = [];
         const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:place.timezone,hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
         if (asksTime) parts.push('В городе ' + place.name + ' сейчас ' + localTime + '.');
@@ -226,8 +238,17 @@ const server = http.createServer(async (req,res) => {
           parts.push('Погода в ' + place.name + ': ' + (descriptions[c.weather_code] || 'условия переменчивые') + ', температура ' + Math.round(c.temperature_2m) + '°C, ощущается как ' + Math.round(c.apparent_temperature) + '°C, влажность ' + c.relative_humidity_2m + '%, ветер ' + Math.round(c.wind_speed_10m) + ' км/ч.');
         }
         return send(res,200,{answer:parts.join(' ')});
-      } catch {
-        return send(res,502,{error:'Не удалось получить данные о времени или погоде. Проверьте подключение сервера и попробуйте ещё раз.'});
+      } catch (error) {
+        console.error('Weather/time primary source failed:', error?.message || error);
+        if (asksWeather) {
+          try {
+            const fallback=await weatherWebsiteFallback(city);
+            if(fallback) return send(res,200,fallback);
+          } catch (fallbackError) {
+            console.error('Weather website fallback failed:', fallbackError?.message || fallbackError);
+          }
+        }
+        return send(res,502,{error:'Не удалось получить данные о времени или погоде ни через основной сервис, ни через сайты. Проверьте интернет и попробуйте ещё раз.'});
       }
     }
 
