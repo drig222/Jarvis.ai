@@ -178,8 +178,8 @@ const server = http.createServer(async (req,res) => {
       if(!webSources.length)return send(res,200,{answer:'Поиск не нашёл подходящих страниц по этому запросу. Попробуйте уточнить тему или переформулировать запрос.',sources:[]});
     }
     const researchContext=webSources.length?'\\n\\nРЕЗУЛЬТАТЫ ПОИСКА В ИНТЕРНЕТЕ (используй как источники, сопоставь сведения и не выдумывай факты):\\n'+webSources.map((x,i)=>(i+1)+'. '+x.title+' ('+x.site+')\\nURL: '+x.url+'\\nФрагмент: '+x.snippet).join('\\n\\n')+'\\n\\nВ конце ответа добавь раздел «Источники» со ссылками на реально использованные URL. Если источники расходятся, укажи это. Не утверждай, что прочитал полные страницы: поиск вернул заголовки и фрагменты.':'';
-    const voicePrompt='Ты — J.A.R.V.I.S., быстрый разговорный ИИ-помощник. Отвечай естественно, по-русски и прямо на вопрос. Для голосового диалога отвечай максимально быстро и кратко: обычно 1–2 короткими предложениями, без вступления, повторов и лишних деталей. Для простого вопроса — один прямой ответ. Если запрос понятен с учётом контекста и возможных ошибок распознавания речи — сразу отвечай, не проси повторить. Если действительно не хватает важной детали — задай один короткий вопрос. Обращайся «сэр» редко. Не выдумывай факты.';
-    const messages=[{role:'system',content:(parsed.voice===true?voicePrompt:prompt)+(parsed.research?'\\nДля интернет-поиска используй только предоставленные найденные источники, давай ссылки и отмечай ограничения.':'')}];
+    const voicePrompt='Ты — J.A.R.V.I.S., быстрый разговорный ИИ-помощник. Отвечай естественно, по-русски и прямо на вопрос. Никогда не используй Markdown: никаких звёздочек, решёток, обратных кавычек, маркеров списков или декоративной разметки; пиши обычным чистым текстом.' Для голосового диалога отвечай максимально быстро и кратко: обычно 1–2 короткими предложениями, без вступления, повторов и лишних деталей. Для простого вопроса — один прямой ответ. Если запрос понятен с учётом контекста и возможных ошибок распознавания речи — сразу отвечай, не проси повторить. Если действительно не хватает важной детали — задай один короткий вопрос. Обращайся «сэр» редко. Не выдумывай факты.';
+    const cleanTextInstruction='\\nВАЖНО: отвечай только обычным текстом без Markdown-разметки. Не ставь символы **, ##, ###, *, `, ~~ и маркеры списков. Заголовки оформляй обычной строкой без решёток. Ссылки на источники пиши обычным URL.';\n    const messages=[{role:'system',content:(parsed.voice===true?voicePrompt:prompt)+cleanTextInstruction+(parsed.research?'\\nДля интернет-поиска используй только предоставленные найденные источники, давай ссылки и отмечай ограничения.':'')}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
         messages.push({role:item.role,content:item.content.slice(0,1600)});
@@ -223,12 +223,12 @@ const server = http.createServer(async (req,res) => {
             const choice=event.choices?.[0];
             const delta=choice?.delta?.content ?? choice?.message?.content;
             const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>typeof p==='string'?p:(p.text||'')).join(''):'';
-            if(piece){fullAnswer+=piece;res.write(piece);}
+            if(piece){fullAnswer+=piece;}
           } catch {}
         }
       }
       buffer+=decoder.decode();
-      if(buffer.startsWith('data:')) { const payload=buffer.slice(5).trim(); if(payload && payload!=='[DONE]') { try { const event=JSON.parse(payload); const delta=event.choices?.[0]?.delta?.content ?? event.choices?.[0]?.message?.content; const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>typeof p==='string'?p:(p.text||'')).join(''):''; if(piece){fullAnswer+=piece;res.write(piece);} } catch {} } }
+      if(buffer.startsWith('data:')) { const payload=buffer.slice(5).trim(); if(payload && payload!=='[DONE]') { try { const event=JSON.parse(payload); const delta=event.choices?.[0]?.delta?.content ?? event.choices?.[0]?.message?.content; const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>typeof p==='string'?p:(p.text||'')).join(''):''; if(piece){fullAnswer+=piece;} } catch {} } }
       if(!fullAnswer.trim() && !res.destroyed) res.end('Модель не вернула текстовый ответ. Попробуйте отправить запрос ещё раз.');
       else if(!res.destroyed) res.end();
     } catch (error) {
