@@ -364,6 +364,30 @@ public class AlwaysOnVoiceService extends Service {
                 }
             }
         }
+        String control=command.toLowerCase(new Locale("ru","RU")).replace("ё","е")
+            .replaceAll("[^\\p{L}\\p{N} ]"," ").replaceAll("\\s+"," ").trim();
+        if(control.matches("^(выключись|отключись|замолчи|жди)$")){
+            awaitingCommand=false;
+            handler.removeCallbacks(conversationTimeout);
+            say("Хорошо, сэр. Перехожу в режим ожидания. Скажите «Джарвис», когда понадоблюсь.");
+            return;
+        }
+        if(control.matches("^(включись|проснись|продолжай)$")){
+            awaitingCommand=true;
+            refreshConversationTimeout();
+            say("Я на связи, сэр. Слушаю вашу команду.");
+            return;
+        }
+        if(control.matches("^(включи|активируй) (автономный|офлайн) режим$")){
+            getSharedPreferences("jarvis_settings",MODE_PRIVATE).edit().putBoolean("offline_mode",true).apply();
+            say("Автономный режим включён, сэр.");
+            return;
+        }
+        if(control.matches("^(выключи|отключи) (автономный|офлайн) режим$")){
+            getSharedPreferences("jarvis_settings",MODE_PRIVATE).edit().putBoolean("offline_mode",false).apply();
+            say("Автономный режим выключен, сэр.");
+            return;
+        }
         if(handleCallCommand(command))return;
         final String text=command.trim();
         if(text.isEmpty()){restart();return;}
