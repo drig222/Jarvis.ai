@@ -465,146 +465,32 @@ public class AlwaysOnVoiceService extends Service {
         target=target.replaceFirst("^мне\\s+","").replaceFirst("^(?:приложение|апп)\\s+","").replaceFirst("^мне\\s+","")
             .replaceAll("[.!?,]+$","").replaceAll("\\s+"," ").trim();
         String normalized=target.replaceAll("[^\\p{L}\\p{N}]","");
-        boolean tikTok=normalized.matches("(тик ?ток|тикток|tiktok|tiktoklite|тик-ток|тиктокк)");
-        // Accept the app name by itself as a direct launch command too.
-        if(!hasVerb&&!tikTok)return false;
+        // TikTok launching is intentionally disabled; let ordinary conversation handling process this phrase.
+        if(normalized.matches("(тикток|tiktok|tiktokmod|тик-ток|тиктокк)"))return false;
+        if(!hasVerb)return false;
         String packageName=null,label=null;
-        if(tikTok){packageName="com.zhiliaoapp.musically";label="TikTok";}
-        else if(normalized.matches("ютуб|youtube|ютуб")){packageName="com.google.android.youtube";label="YouTube";}
+        if(normalized.matches("ютуб|youtube")){packageName="com.google.android.youtube";label="YouTube";}
         else if(normalized.matches("телеграм|telegram")){packageName="org.telegram.messenger";label="Telegram";}
         else if(normalized.matches("ватсап|whatsapp|вотсап")){packageName="com.whatsapp";label="WhatsApp";}
         else if(normalized.matches("инстаграм|instagram")){packageName="com.instagram.android";label="Instagram";}
+        if(packageName==null)return false;
         try{
             android.content.pm.PackageManager pm=getPackageManager();
-            Intent launch=null;
-            // Package names vary between TikTok regional and Lite builds. Try known
-            // variants, then inspect launcher activities and their visible labels.
-            if(tikTok){
-                String[] candidates={"com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.trill.go","com.zhiliaoapp.musically.m"};
-                // Try TikTok native Android URI scheme, bypassing package enumeration.
-                for(String candidate:candidates){
-                    try{
-                        Intent deepLink=new Intent(Intent.ACTION_VIEW,Uri.parse("snssdk1233://"));
-                        deepLink.setPackage(candidate);
-                        deepLink.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(deepLink);
-                        say("Открываю TikTok, сэр.");
-                        Log.i(TAG,"TikTok opened through native URI scheme: "+candidate);
-                        return true;
-                    }catch(android.content.ActivityNotFoundException ignored){
-                        Log.d(TAG,"TikTok URI scheme not available for "+candidate);
-                    }catch(Exception launchError){
-                        Log.w(TAG,"TikTok URI launch failed for "+candidate,launchError);
-                    }
-                }
-                // Try package-scoped launch intents before discovery APIs, which Android may filter.
-                for(String candidate:candidates){
-                    try{
-                        Intent directLaunch=new Intent(Intent.ACTION_MAIN);
-                        directLaunch.addCategory(Intent.CATEGORY_LAUNCHER);
-                        directLaunch.setPackage(candidate);
-                        directLaunch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(directLaunch);
-                        say("Открываю TikTok, сэр.");
-                        Log.i(TAG,"TikTok launched directly: "+candidate);
-                        return true;
-                    }catch(android.content.ActivityNotFoundException ignored){
-                        Log.d(TAG,"No TikTok launcher for "+candidate);
-                    }catch(Exception launchError){
-                        Log.w(TAG,"Direct TikTok launch failed for "+candidate,launchError);
-                    }
-                }
-                for(String candidate:candidates){
-                    try{
-                        pm.getPackageInfo(candidate,0);
-                        packageName=candidate;
-                        launch=pm.getLaunchIntentForPackage(candidate);
-                        if(launch==null){
-                            Intent query=new Intent(Intent.ACTION_MAIN);
-                            query.addCategory(Intent.CATEGORY_LAUNCHER);
-                            query.setPackage(candidate);
-                            List<android.content.pm.ResolveInfo> matches=pm.queryIntentActivities(query,0);
-                            if(!matches.isEmpty()&&matches.get(0).activityInfo!=null){
-                                launch=new Intent(Intent.ACTION_MAIN);
-                                launch.addCategory(Intent.CATEGORY_LAUNCHER);
-                                launch.setClassName(candidate,matches.get(0).activityInfo.name);
-                            }
-                        }
-                        if(launch!=null)break;
-                    }catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
-                }
-                // Last resort: search every visible installed app by package and label,
-                // including regional and carrier-distributed TikTok variants.
-                if(launch==null){
-                    for(android.content.pm.ApplicationInfo app:pm.getInstalledApplications(0)){
-                        String pkg=app.packageName==null?"":app.packageName.toLowerCase(Locale.ROOT);
-                        String appLabel=String.valueOf(pm.getApplicationLabel(app)).toLowerCase(new Locale("ru","RU")).replace("ё","е");
-                        String compactLabel=appLabel.replaceAll("[^\\p{L}\\p{N}]","");
-                        if(!pkg.contains("musically")&&!pkg.contains("tiktok")&&!compactLabel.contains("tiktok")&&!compactLabel.contains("тикток"))continue;
-                        Intent query=new Intent(Intent.ACTION_MAIN);
-                        query.addCategory(Intent.CATEGORY_LAUNCHER);
-                        query.setPackage(app.packageName);
-                        List<android.content.pm.ResolveInfo> matches=pm.queryIntentActivities(query,0);
-                        if(!matches.isEmpty()&&matches.get(0).activityInfo!=null){
-                            packageName=app.packageName;
-                            label=String.valueOf(pm.getApplicationLabel(app));
-                            launch=new Intent(Intent.ACTION_MAIN);
-                            launch.addCategory(Intent.CATEGORY_LAUNCHER);
-                            launch.setClassName(app.packageName,matches.get(0).activityInfo.name);
-                            break;
-                        }
-                    }
-                }
-            }else if(packageName!=null)launch=pm.getLaunchIntentForPackage(packageName);
+            Intent launch=pm.getLaunchIntentForPackage(packageName);
             if(launch==null){
-                android.content.Intent launcherQuery=new android.content.Intent(Intent.ACTION_MAIN);
-                launcherQuery.addCategory(Intent.CATEGORY_LAUNCHER);
-                List<android.content.pm.ResolveInfo> activities=pm.queryIntentActivities(launcherQuery,0);
-                for(android.content.pm.ResolveInfo info:activities){
-                    if(info.activityInfo==null)continue;
-                    String pkg=info.activityInfo.packageName;
-                    String appLabel=String.valueOf(info.loadLabel(pm)).toLowerCase(new Locale("ru","RU")).replace("ё","е");
-                    String compactLabel=appLabel.replaceAll("[^\\p{L}\\p{N}]","");
-                    String compactPkg=pkg.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
-                    boolean match=tikTok
-                        ? compactLabel.contains("tiktok")||compactLabel.contains("тикток")||compactPkg.contains("musically")||compactPkg.contains("tiktok")||compactPkg.contains("ssandroidugctrill")
-                        : compactLabel.equals(normalized)||compactLabel.contains(normalized);
-                    if(match){
-                        packageName=pkg;
-                        label=info.loadLabel(pm).toString();
-                        launch=new Intent(Intent.ACTION_MAIN);
-                        launch.addCategory(Intent.CATEGORY_LAUNCHER);
-                        launch.setClassName(pkg,info.activityInfo.name);
-                        break;
-                    }
-                }
-            }
-            if(launch==null && tikTok){
-                // Android package visibility can hide an installed TikTok package from
-                // PackageManager queries on some OEM builds. Verified Android App Links
-                // are resolved by the system and can still open the installed TikTok app.
-                try{
-                    Intent appLink=new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.tiktok.com/"));
-                    appLink.addCategory(Intent.CATEGORY_BROWSABLE);
-                    appLink.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(appLink);
-                    say("Открываю TikTok, сэр.");
-                    Log.i(TAG,"TikTok opened through Android App Link fallback");
-                    return true;
-                }catch(Exception appLinkError){
-                    Log.w(TAG,"TikTok App Link fallback failed",appLinkError);
-                }
-            }
-            if(launch==null){
-                say("Не нашёл установленное приложение «"+(tikTok?"TikTok":target)+"». Проверьте, что оно установлено и отображается в меню приложений, сэр.");
+                say("Не нашёл установленное приложение «"+label+"», сэр.");
                 return true;
             }
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(launch);
-            say("Открываю "+(label==null?(tikTok?"TikTok":target):label)+", сэр.");
-        }catch(Exception e){Log.e(TAG,"Cannot open app "+packageName,e);say("Не получилось открыть "+(label==null?(tikTok?"TikTok":target):label)+", сэр.");}
+            say("Открываю "+label+", сэр.");
+        }catch(Exception e){
+            Log.e(TAG,"Cannot open app "+packageName,e);
+            say("Не получилось открыть "+label+", сэр.");
+        }
         return true;
     }
+
     private static class PhoneMatch {
         final String name,number;
         PhoneMatch(String name,String number){this.name=name;this.number=number;}
