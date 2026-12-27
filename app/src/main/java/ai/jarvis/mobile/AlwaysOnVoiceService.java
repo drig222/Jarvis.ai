@@ -35,12 +35,15 @@ public class AlwaysOnVoiceService extends Service {
     private final ArrayList<PhoneMatch> pendingCallMatches=new ArrayList<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
 
+    private boolean ttsInitializationStarted=false;
     @Override public void onCreate(){
         super.onCreate();
+        // Promote the microphone service before initializing external Android TTS providers.
         createChannel();
-        PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
-        wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
-        wakeLock.acquire();
+    }
+    private void initializeTtsAfterForeground(){
+        if(ttsInitializationStarted)return;
+        ttsInitializationStarted=true;
         try{
             Intent ttsIntent=new Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE);
             List<android.content.pm.ResolveInfo> services=getPackageManager().queryIntentServices(ttsIntent,0);
@@ -73,7 +76,7 @@ public class AlwaysOnVoiceService extends Service {
                     shutdownTts();initTtsEngine();return;
                 }
                 tts.setSpeechRate(1.0f);
-                if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
                     @Override public void onDone(String id){handler.post(()->{speaking=false;notifyStatus(awaitingCommand?"Жду вашу команду после обращения «Джарвис».":"Ответ завершён. Жду слово «Джарвис». Голосовой режим остаётся включён.");restart();});}
@@ -105,11 +108,27 @@ public class AlwaysOnVoiceService extends Service {
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent!=null && "STOP".equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
-        Notification n=buildNotification();
-        if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFICATION_ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-        else startForeground(NOTIFICATION_ID,n);
-        if(!running){running=true;startRecognition();}
-        publishVoiceStatus(true,"Голосовая служба запущена. Запускаю распознавание речи…");
+        try{
+            Notification n=buildNotification();
+            if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFICATION_ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            else startForeground(NOTIFICATION_ID,n);
+        }catch(Exception e){
+            Log.e(TAG,"Cannot promote microphone service to foreground",e);
+            publishVoiceStatus(false,"Не удалось включить голосовую службу: "+e.getClass().getSimpleName());
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if(!running){
+            running=true;
+            try{
+                PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
+                wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
+                wakeLock.acquire(10*60*60*1000L);
+            }catch(Exception e){Log.w(TAG,"WakeLock unavailable",e);}
+            publishVoiceStatus(true,"Служба запущена. Подготавливаю голосовой ответ…");
+            initializeTtsAfterForeground();
+            startRecognition();
+        }
         return START_STICKY;
     }
     private void createChannel(){
@@ -338,7 +357,8 @@ public class AlwaysOnVoiceService extends Service {
         if(!ttsReady||tts==null){
             pendingSpeech=text;
             speaking=false;
-            notifyStatus("Жду запуска русского голоса Android. Если загрузка не заканчивается — скачайте русский голос в настройках TTS.");
+            notifyStatus("Ответ готов, но русский голос Android ещё не запущен. Продолжаю слушать; проверьте системный TTS.");
+            restart();
             return;
         }
         speakNow(text);
