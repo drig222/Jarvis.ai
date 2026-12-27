@@ -8,6 +8,8 @@ import android.content.IntentFilter;
 import android.net.Uri;
 import android.provider.MediaStore;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -33,10 +35,13 @@ public class MainActivity extends Activity {
     private TextToSpeech nativeTts;
     private boolean nativeTtsReady=false;
     private String pendingNativeSpeech=null;
+    private final Handler voiceStartHandler=new Handler(Looper.getMainLooper());
+    private final Runnable voiceStartTimeout=()->{ if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,'Android не подтвердил запуск голосовой службы за 10 секунд. Проверьте разрешение микрофона и службу распознавания речи Android, затем нажмите запуск ещё раз.')",null); };
     private final BroadcastReceiver voiceStatusReceiver=new BroadcastReceiver(){
         @Override public void onReceive(android.content.Context context,Intent intent){
             if(intent==null||web==null)return;
             boolean active=intent.getBooleanExtra("active",false);
+            voiceStartHandler.removeCallbacks(voiceStartTimeout);
             String status=intent.getStringExtra("status");
             web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged("+active+","+org.json.JSONObject.quote(status==null?"":status)+")",null);
         }
@@ -128,7 +133,9 @@ public class MainActivity extends Activity {
             }
             Intent intent=new Intent(this,AlwaysOnVoiceService.class);
             if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.O)startForegroundService(intent);else startService(intent);
-            if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged(false,'Android получил команду запуска. Жду подтверждения голосовой службы…')",null);
+            voiceStartHandler.removeCallbacks(voiceStartTimeout);
+            if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged(false,'Команда передана Android. Запускаю распознавание речи…')",null);
+            voiceStartHandler.postDelayed(voiceStartTimeout,10000);
         } catch(SecurityException e) {
             android.util.Log.e("JarvisVoice","Foreground service security exception",e);
             showVoiceStartError("Android запретил запуск микрофона в фоне. Разрешите микрофон и запуск фоновой службы в настройках приложения.");
@@ -183,6 +190,6 @@ public class MainActivity extends Activity {
             if(startVoiceAfterPermission){if(granted)startVoiceService();else if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,'Доступ к микрофону не предоставлен')",null);}
         }
     }
-    @Override protected void onDestroy(){try{unregisterReceiver(voiceStatusReceiver);}catch(Exception ignored){}if(nativeTts!=null){nativeTts.stop();nativeTts.shutdown();nativeTts=null;}super.onDestroy();}
+    @Override protected void onDestroy(){voiceStartHandler.removeCallbacksAndMessages(null);try{unregisterReceiver(voiceStatusReceiver);}catch(Exception ignored){}if(nativeTts!=null){nativeTts.stop();nativeTts.shutdown();nativeTts=null;}super.onDestroy();}
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
 }
