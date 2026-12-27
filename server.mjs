@@ -103,11 +103,11 @@ function formatRussianTime(timeZone) {
   const hour24 = Number(parts.find(x => x.type === 'hour').value);
   const minute = Number(parts.find(x => x.type === 'minute').value);
   const hour12 = hour24 % 12 || 12;
-  const period = hour24 < 4 || hour24 === 23 ? 'ночи'
+  const period = hour24 < 4 ? 'ночи'
     : hour24 < 12 ? 'утра'
     : hour24 < 17 ? 'дня' : 'вечера';
   const hourWord = hour12 === 1 ? 'час' : hour12 < 5 ? 'часа' : 'часов';
-  let result = 'Сейчас ' + russianNumber(hour12) + ' ' + hourWord + ' ' + period;
+  let result = russianNumber(hour12) + ' ' + hourWord + ' ' + period;
   if (minute > 0) {
     const minuteWord = minute % 10 === 1 && minute !== 11 ? 'минута'
       : minute % 10 >= 2 && minute % 10 <= 4 && (minute < 12 || minute > 14) ? 'минуты' : 'минут';
