@@ -178,7 +178,8 @@ const server = http.createServer(async (req,res) => {
       if(!webSources.length)return send(res,200,{answer:'Поиск не нашёл подходящих страниц по этому запросу. Попробуйте уточнить тему или переформулировать запрос.',sources:[]});
     }
     const researchContext=webSources.length?'\\n\\nРЕЗУЛЬТАТЫ ПОИСКА В ИНТЕРНЕТЕ (используй как источники, сопоставь сведения и не выдумывай факты):\\n'+webSources.map((x,i)=>(i+1)+'. '+x.title+'\\nURL: '+x.url+'\\nФрагмент: '+x.snippet).join('\\n\\n')+'\\n\\nВ конце ответа добавь раздел «Источники» со ссылками на реально использованные URL. Если источники расходятся, укажи это. Не утверждай, что прочитал полные страницы: поиск вернул заголовки и фрагменты.':'';
-    const messages=[{role:'system',content:prompt+(parsed.research?'\\nДля интернет-поиска используй только предоставленные найденные источники, давай ссылки и отмечай ограничения.':'')}];
+    const voicePrompt='Ты — J.A.R.V.I.S., быстрый разговорный ИИ-помощник. Отвечай естественно, по-русски и прямо на вопрос. Для голосового диалога обычно отвечай 1–3 короткими предложениями; не повторяй вопрос, не начинай с приветствия и не добавляй лишние вступления. Если запрос понятен с учётом контекста и возможных ошибок распознавания речи — сразу отвечай, не проси повторить. Если действительно не хватает важной детали — задай один короткий вопрос. Обращайся «сэр» редко. Не выдумывай факты.';
+    const messages=[{role:'system',content:(parsed.voice===true?voicePrompt:prompt)+(parsed.research?'\\nДля интернет-поиска используй только предоставленные найденные источники, давай ссылки и отмечай ограничения.':'')}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
         messages.push({role:item.role,content:item.content.slice(0,1600)});
@@ -188,7 +189,7 @@ const server = http.createServer(async (req,res) => {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.2,max_tokens:parsed.voice===true?500:3200,stream:true}),
+        body:JSON.stringify({model,messages,temperature:0.2,max_tokens:parsed.voice===true?320:3200,stream:true}),
         signal:AbortSignal.timeout(30000)
       });
       if (!upstream.ok) {
