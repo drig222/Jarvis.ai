@@ -2,6 +2,7 @@ package ai.jarvis.mobile;
 
 import android.app.*;
 import android.content.*;
+import android.net.Uri;
 import android.content.pm.PackageManager;
 import android.Manifest;
 import android.provider.ContactsContract;
