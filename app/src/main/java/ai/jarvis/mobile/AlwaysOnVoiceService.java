@@ -30,6 +30,7 @@ public class AlwaysOnVoiceService extends Service {
     private String pendingSpeech=null;
     private final ArrayList<String> ttsEngineNames=new ArrayList<>();
     private int ttsEngineIndex=0, ttsInitGeneration=0;
+    private volatile boolean stopAfterSpeech=false;
     private final Runnable ttsInitTimeout=()->{
         if(!ttsReady){
             Log.e(TAG,"TTS initialization timed out");
@@ -59,7 +60,6 @@ public class AlwaysOnVoiceService extends Service {
     private final Runnable conversationTimeout=()->{awaitingCommand=false;Log.i(TAG,"Voice conversation session expired; waiting for wake word");};
 
     private boolean ttsInitializationStarted=false;
-    private volatile boolean stopAfterSpeech=false;
     private volatile String lastPartialTranscript="";
     private volatile boolean phraseHandled=false;
     private final Runnable recognitionWatchdog=()->{
