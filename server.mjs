@@ -53,20 +53,20 @@ function searchKnowledge(query) {
 
 function cleanAnswer(value) {
   return String(value || '')
-    .replace(/```[\\w-]*\\s*([\\s\\S]*?)```/g, '$1')
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/!\\[([^\\]]*)\\]\\((https?:\\/\\/[^)]+)\\)/g, '$1 — $2')
-    .replace(/\\[([^\\]]+)\\]\\((https?:\\/\\/[^)\\s]+)(?:\\s+"[^"]*")?\\)/g, '$1 — $2')
-    .replace(/^\\s{0,3}#{1,6}\\s*/gm, '')
-    .replace(/^\\s{0,3}>\\s?/gm, '')
-    .replace(/^\\s*[-+*]\\s+/gm, '')
-    .replace(/^\\s*\\d+[.)]\\s+/gm, '')
-    .replace(/(\\*\\*|__)(.*?)\\1/g, '$2')
-    .replace(/(\\*|_)(.*?)\\1/g, '$2')
+    .replace(/\x60{3}[\w-]*\s*([\s\S]*?)\x60{3}/g, '$1')
+    .replace(/\x60([^\x60]+)\x60/g, '$1')
+    .replace(/!\[([^\]]*)\]\((https?:\/\/[^)]+)\)/g, '$1 — $2')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/g, '$1 — $2')
+    .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+    .replace(/^\s{0,3}>\s?/gm, '')
+    .replace(/^\s*[-+*]\s+/gm, '')
+    .replace(/^\s*\d+[.)]\s+/gm, '')
+    .replace(/(\*\*|__)(.*?)\1/g, '$2')
+    .replace(/(\*|_)(.*?)\1/g, '$2')
     .replace(/~~(.*?)~~/g, '$1')
-    .replace(/^\\s*[-*_]{3,}\\s*$/gm, '')
-    .replace(/[ \\t]+\\n/g, '\\n')
-    .replace(/\\n{3,}/g, '\\n\\n')
+    .replace(/^\s*[-*_]{3,}\s*$/gm, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 
