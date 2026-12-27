@@ -91,10 +91,10 @@ async function weatherWebsiteFallback(city) {
   if (!results.length) return null;
   const lines = [
     'Основной погодный сервис не ответил. Вот что удалось найти на погодных сайтах по запросу «' + city + '»:',
-    ...results.slice(0,6).map((x,i) => (i+1) + '. ' + x.title + (x.snippet ? '\\n' + x.snippet : '') + '\\nИсточник: ' + x.url),
+    ...results.slice(0,6).map((x,i) => (i+1) + '. ' + x.title + (x.snippet ? '\n' + x.snippet : '') + '\nИсточник: ' + x.url),
     'Важно: это поисковые фрагменты страниц, а не подтверждённые измерения в реальном времени. Откройте источник, чтобы проверить время обновления.'
   ];
-  return {answer:lines.join('\\n\\n'),source:'weather-web-fallback',sources:results.slice(0,6).map(({title,url,site})=>({title,url,site}))};
+  return {answer:lines.join('\n\n'),source:'weather-web-fallback',sources:results.slice(0,6).map(({title,url,site})=>({title,url,site}))};
 }
 
 async function searchWeb(query){
