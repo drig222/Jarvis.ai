@@ -489,6 +489,18 @@ public class AlwaysOnVoiceService extends Service {
         String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е")
             .replaceAll("[^\\p{L}\\p{N}]","").trim();
         v=v.replaceFirst("^(моей|моему|мою|моего|моим|мой|моя|моих|пожалуйста)+","");
+        // Convert common spoken dative forms to the contact's nominative form.
+        // Examples: «позвони Вове» -> «Вова», «Диме» -> «Дима».
+        Map<String,String> spokenForms=new HashMap<>();
+        spokenForms.put("вове","вова"); spokenForms.put("диме","дима");
+        spokenForms.put("саше","саша"); spokenForms.put("паше","паша");
+        spokenForms.put("мише","миша"); spokenForms.put("геше","геша");
+        spokenForms.put("леше","леша"); spokenForms.put("леше","леша");
+        spokenForms.put("андрею","андрей"); spokenForms.put("сергею","сергей");
+        spokenForms.put("алексею","алексей"); spokenForms.put("евгению","евгений");
+        spokenForms.put("валерию","валерий"); spokenForms.put("василию","василий");
+        spokenForms.put("лаврентию","лаврентий");
+        if(spokenForms.containsKey(v))v=spokenForms.get(v);
         // Recognize only known family-name forms. Do not collapse every name
         // beginning with "мам"/"пап" into the same contact.
         if(v.matches("мам(а|е|у|ой|ы|уля|улечка|очка|очк[аиу]|усик)"))return "мама";
