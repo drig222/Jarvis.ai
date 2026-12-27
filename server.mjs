@@ -249,12 +249,35 @@ const server = http.createServer(async (req,res) => {
         const localTime = formatRussianTime(place.timezone);
         if (asksTime) parts.push('В городе ' + place.name + ' сейчас ' + localTime + '.');
         if (asksWeather) {
-          const wxRes = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto', {signal:AbortSignal.timeout(20000)});
-          if (!wxRes.ok) throw new Error('Weather request failed');
-          const wx = await wxRes.json();
-          const c = wx.current;
-          const descriptions = {0:'ясно',1:'преимущественно ясно',2:'переменная облачность',3:'пасмурно',45:'туман',48:'изморозь',51:'небольшая морось',53:'морось',55:'сильная морось',61:'небольшой дождь',63:'дождь',65:'сильный дождь',71:'небольшой снег',73:'снег',75:'сильный снег',80:'ливень',81:'сильные ливни',82:'очень сильные ливни',95:'гроза',96:'гроза с градом',99:'сильная гроза с градом'};
-          parts.push('Погода в ' + place.name + ': ' + (descriptions[c.weather_code] || 'условия переменчивые') + ', температура ' + Math.round(c.temperature_2m) + '°C, ощущается как ' + Math.round(c.apparent_temperature) + '°C, влажность ' + c.relative_humidity_2m + '%, ветер ' + Math.round(c.wind_speed_10m) + ' км/ч.');
+          const weatherUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto';
+          let weatherData = null;
+          let primaryWeatherError = '';
+          try {
+            const wxRes = await fetch(weatherUrl, {signal:AbortSignal.timeout(20000)});
+            if (!wxRes.ok) throw new Error('Open-Meteo HTTP ' + wxRes.status + ': ' + (await wxRes.text()).slice(0,200));
+            weatherData = await wxRes.json();
+            if (!weatherData.current || typeof weatherData.current.temperature_2m !== 'number') throw new Error('Open-Meteo returned incomplete current conditions');
+          } catch (error) {
+            primaryWeatherError = error?.message || String(error);
+            console.error('Open-Meteo weather failed:', primaryWeatherError);
+          }
+          let c;
+          let weatherText;
+          if (weatherData) {
+            c = weatherData.current;
+            const descriptions = {0:'ясно',1:'преимущественно ясно',2:'переменная облачность',3:'пасмурно',45:'туман',48:'изморозь',51:'небольшая морось',53:'морось',55:'сильная морось',61:'небольшой дождь',63:'дождь',65:'сильный дождь',71:'небольшой снег',73:'снег',75:'сильный снег',80:'ливень',81:'сильные ливни',82:'очень сильные ливни',95:'гроза',96:'гроза с градом',99:'сильная гроза с градом'};
+            weatherText = (descriptions[c.weather_code] || 'условия переменчивые') + ', температура ' + Math.round(c.temperature_2m) + '°C, ощущается как ' + Math.round(c.apparent_temperature) + '°C, влажность ' + c.relative_humidity_2m + '%, ветер ' + Math.round(c.wind_speed_10m) + ' км/ч';
+          } else {
+            const fallbackUrl = 'https://wttr.in/' + encodeURIComponent(place.name) + '?format=j1';
+            const fallbackRes = await fetch(fallbackUrl, {headers:{'User-Agent':'JARVIS/1.0'},signal:AbortSignal.timeout(20000)});
+            if (!fallbackRes.ok) throw new Error('Both weather providers failed; Open-Meteo: ' + primaryWeatherError + '; wttr.in HTTP ' + fallbackRes.status);
+            const fallback = await fallbackRes.json();
+            const current = fallback.current_condition?.[0];
+            if (!current || !current.temp_C) throw new Error('Fallback weather provider returned incomplete data');
+            const desc = current.lang_ru?.[0]?.value || current.weatherDesc?.[0]?.value || 'условия переменчивые';
+            weatherText = desc.toLocaleLowerCase('ru-RU') + ', температура ' + Math.round(Number(current.temp_C)) + '°C, ощущается как ' + Math.round(Number(current.FeelsLikeC)) + '°C, влажность ' + current.humidity + '%, ветер ' + Math.round(Number(current.windspeedKmph)) + ' км/ч';
+          }
+          parts.push('Погода в ' + place.name + ': ' + weatherText + '.');
         }
         return send(res,200,{answer:parts.join(' ')});
       } catch (error) {
