@@ -461,32 +461,23 @@ public class AlwaysOnVoiceService extends Service {
         PhoneMatch(String name,String number){this.name=name;this.number=number;}
     }
     private boolean handlePhoneCheckCommand(String command){
-        String lower=command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
+        String lower=command==null?"":command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
         if(!lower.matches("^(проверь|проверить|пробей|пробить|узнай|узнать)\\s+(этот\\s+)?(номер|телефон)(.*)$")
                 && !lower.matches("^(что за|информация о)\\s+(номер|телефон)(.*)$")) return false;
         String digits=command.replaceAll("\\D","");
         if(digits.length()<7){say("Назовите номер полностью, сэр.");return true;}
-        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
-            say("Чтобы сверить номер с вашей телефонной книгой, разрешите доступ к контактам.");return true;
-        }
-        String tail=digits.length()>10?digits.substring(digits.length()-10):digits;
-        android.database.Cursor cursor=null;
+        if(digits.length()>15){say("В номере слишком много цифр. Проверьте его и повторите.");return true;}
         try{
-            cursor=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},
-                null,null,null);
-            if(cursor!=null) while(cursor.moveToNext()){
-                String name=cursor.getString(0),number=cursor.getString(1);
-                if(name==null||number==null)continue;
-                String stored=number.replaceAll("\\D","");
-                if(stored.equals(digits)||(stored.length()>=7&&stored.endsWith(tail))||(digits.length()>=7&&digits.endsWith(stored))){
-                    say("Номер найден в ваших контактах. Имя контакта: "+name+". Сохранённый номер: "+number+".");
-                    return true;
-                }
-            }
-        }catch(Exception e){Log.e(TAG,"phone contact lookup failed",e);}
-        finally{if(cursor!=null)cursor.close();}
-        return false;
+            String deepLink="https://t.me/cyberf6623wbot?text="+java.net.URLEncoder.encode(digits,"UTF-8");
+            Intent openBot=new Intent(Intent.ACTION_VIEW,Uri.parse(deepLink));
+            openBot.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(openBot);
+            say("Открываю Sherlock в Telegram. Номер вставлен в поле сообщения. Проверьте его и нажмите отправить.");
+        }catch(Exception e){
+            Log.e(TAG,"Cannot open Sherlock Telegram bot",e);
+            say("Не удалось открыть Telegram. Установите Telegram и повторите команду.");
+        }
+        return true;
     }
 
     private boolean handleCallCommand(String command){
