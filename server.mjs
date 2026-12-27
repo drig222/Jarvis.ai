@@ -129,7 +129,7 @@ const server = http.createServer(async (req,res) => {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.25,max_tokens:1400,stream:true}),
+        body:JSON.stringify({model,messages,temperature:0.25,max_tokens:2200,stream:true}),
         signal:AbortSignal.timeout(40000)
       });
       if (!upstream.ok) {
@@ -153,13 +153,16 @@ const server = http.createServer(async (req,res) => {
           if(payload==='[DONE]') continue;
           try {
             const event=JSON.parse(payload);
-            const delta=event.choices?.[0]?.delta?.content;
-            const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>p.text||'').join(''):'';
+            const choice=event.choices?.[0];
+            const delta=choice?.delta?.content ?? choice?.message?.content;
+            const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>typeof p==='string'?p:(p.text||'')).join(''):'';
             if(piece){fullAnswer+=piece;res.write(piece);}
           } catch {}
         }
       }
-      if(!fullAnswer.trim() && !res.destroyed) res.end('Не удалось подготовить ответ. Попробуйте ещё раз, сэр.');
+      buffer+=decoder.decode();
+      if(buffer.startsWith('data:')) { const payload=buffer.slice(5).trim(); if(payload && payload!=='[DONE]') { try { const event=JSON.parse(payload); const delta=event.choices?.[0]?.delta?.content ?? event.choices?.[0]?.message?.content; const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>typeof p==='string'?p:(p.text||'')).join(''):''; if(piece){fullAnswer+=piece;res.write(piece);} } catch {} } }
+      if(!fullAnswer.trim() && !res.destroyed) res.end('Модель не вернула текстовый ответ. Попробуйте отправить запрос ещё раз.');
       else if(!res.destroyed) res.end();
     } catch {
       return send(res,502,{error:'Не удалось связаться с системой. Проверьте подключение и попробуйте ещё раз, сэр.'});
