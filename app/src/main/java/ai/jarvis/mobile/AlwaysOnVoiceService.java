@@ -40,7 +40,7 @@ public class AlwaysOnVoiceService extends Service {
                 speaking=false;
                 pendingSpeech=null;
                 notifyStatus("Русский голос Android не запустился. Проверьте системное приложение «Преобразование текста в речь» и установите русский голос.");
-                restart();
+                if(stopAfterSpeech)stopSelf();else restart();
             }
         }
     };
@@ -50,7 +50,7 @@ public class AlwaysOnVoiceService extends Service {
             speaking=false;
             try{if(tts!=null)tts.stop();}catch(Exception ignored){}
             notifyStatus("Озвучивание зависло. Перезапускаю прослушивание…");
-            restart();
+            if(stopAfterSpeech)stopSelf();else restart();
         }
     };
     private final JSONArray chatHistory=new JSONArray();
@@ -59,6 +59,7 @@ public class AlwaysOnVoiceService extends Service {
     private final Runnable conversationTimeout=()->{awaitingCommand=false;Log.i(TAG,"Voice conversation session expired; waiting for wake word");};
 
     private boolean ttsInitializationStarted=false;
+    private volatile boolean stopAfterSpeech=false;
     private volatile String lastPartialTranscript="";
     private volatile boolean phraseHandled=false;
     private final Runnable recognitionWatchdog=()->{
@@ -122,8 +123,8 @@ public class AlwaysOnVoiceService extends Service {
                 if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
-                    @Override public void onDone(String id){handler.post(()->{handler.removeCallbacks(ttsSpeakWatchdog);speaking=false;notifyStatus(awaitingCommand?"Слушаю следующую фразу.":"Ответ завершён. Слушаю дальше.");restart();});}
-                    @Override public void onError(String id){handler.post(()->{handler.removeCallbacks(ttsSpeakWatchdog);speaking=false;notifyStatus("Не удалось запустить озвучивание. Переключаю голосовой движок…");switchToNextTtsEngine();});}
+                    @Override public void onDone(String id){handler.post(()->{handler.removeCallbacks(ttsSpeakWatchdog);speaking=false;if(stopAfterSpeech){stopSelf();return;}notifyStatus(awaitingCommand?"Слушаю следующую фразу.":"Ответ завершён. Слушаю дальше.");restart();});}
+                    @Override public void onError(String id){handler.post(()->{handler.removeCallbacks(ttsSpeakWatchdog);speaking=false;if(stopAfterSpeech){stopSelf();return;}notifyStatus("Не удалось запустить озвучивание. Переключаю голосовой движок…");switchToNextTtsEngine();});}
                 });
                 ttsReady=true;
                 handler.removeCallbacks(ttsInitTimeout);
@@ -366,16 +367,11 @@ public class AlwaysOnVoiceService extends Service {
         }
         String control=command.toLowerCase(new Locale("ru","RU")).replace("ё","е")
             .replaceAll("[^\\p{L}\\p{N} ]"," ").replaceAll("\\s+"," ").trim();
-        if(control.matches("^(выключись|отключись|замолчи|жди)$")){
+        if(control.matches("^(выключись|выключи|отключись|остановись|замолчи)$")){
             awaitingCommand=false;
             handler.removeCallbacks(conversationTimeout);
-            say("Хорошо, сэр. Перехожу в режим ожидания. Скажите «Джарвис», когда понадоблюсь.");
-            return;
-        }
-        if(control.matches("^(включись|проснись|продолжай)$")){
-            awaitingCommand=true;
-            refreshConversationTimeout();
-            say("Я на связи, сэр. Слушаю вашу команду.");
+            stopAfterSpeech=true;
+            say("Хорошо, сэр. Автономная голосовая служба выключается. Для повторного запуска используйте кнопку в приложении.");
             return;
         }
         if(control.matches("^(включи|активируй) (автономный|офлайн) режим$")){
@@ -540,7 +536,7 @@ public class AlwaysOnVoiceService extends Service {
             pendingSpeech=text;
             speaking=false;
             notifyStatus("Получил ответ. Подключаю русский голос Android…");
-            restart();
+            if(!stopAfterSpeech)restart();
             return;
         }
         speakNow(text);
