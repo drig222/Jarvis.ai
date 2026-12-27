@@ -202,7 +202,7 @@ public class AlwaysOnVoiceService extends Service {
                 public void onEndOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
-                    handler.postDelayed(recognitionResultWatchdog,6000);
+                    handler.postDelayed(recognitionResultWatchdog,4000);
                     notifyStatus("Речь закончена. Получаю результат распознавания…");
                 }
                 public void onError(int e){
@@ -275,9 +275,9 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,false);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
-            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,900);
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1100);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,650);
             notifyStatus("Слушаю. Говорите — слово «Джарвис» не нужно.");
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
