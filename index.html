@@ -46,5 +46,5 @@ $('mic').addEventListener('click',()=>{const SR=window.SpeechRecognition||window
 $('voiceStyle').addEventListener('change',e=>{voiceStyle=e.target.value;});
 $('voice').addEventListener('click',()=>{speaking=!speaking;$('voice').textContent='🔊 Озвучивание: '+(speaking?'вкл.':'выкл.');if(!speaking&&'speechSynthesis'in window)speechSynthesis.cancel()});
 $('clear').addEventListener('click',()=>{history=[];chat.innerHTML='';add('История диалога очищена. Готов к работе, сэр.','assistant')});
-fetch('/api/health').then(r=>r.json()).then(d=>{if(!d.apiKeyConfigured){$('status').textContent='НУЖЕН КЛЮЧ GROK';$('hint').textContent='Добавьте XAI_API_KEY в Environment на Render'}else $('status').textContent='СИСТЕМА ГОТОВА'}).catch(()=>{$('status').textContent='ОЖИДАНИЕ СЕРВЕРА'});
+fetch('/api/health').then(r=>r.json()).then(d=>{if(!d.apiKeyConfigured){$('status').textContent='СИСТЕМА ОГРАНИЧЕНА';$('hint').textContent='Сервис временно недоступен. Попробуйте позже.'}else $('status').textContent='СИСТЕМА ГОТОВА'}).catch(()=>{$('status').textContent='ОЖИДАНИЕ СЕРВЕРА'});
 </script></body></html>
