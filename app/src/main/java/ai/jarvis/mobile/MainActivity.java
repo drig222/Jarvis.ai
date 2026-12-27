@@ -191,7 +191,7 @@ public class MainActivity extends Activity {
     private void performContactCall(String name){
         try{
             Uri lookup=android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI;
-            Uri queryUri=lookup.buildUpon().appendPath(Uri.encode(name)).build();
+            Uri queryUri=lookup.buildUpon().appendPath(name).build();
             android.database.Cursor cursor=getContentResolver().query(queryUri,
                 new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},
                 null,null,null);
