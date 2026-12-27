@@ -188,22 +188,43 @@ public class MainActivity extends Activity {
             if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false)",null);
         });}
     }
+    private String normalizeContactSearch(String value){
+        String v=value==null?"":value.toLowerCase(new Locale("ru")).replaceAll("[^\\p{L}\\p{N}]","");
+        if(v.equals("папе")||v.equals("папы")||v.equals("папу")||v.equals("папой"))return "папа";
+        if(v.equals("маме")||v.equals("мамы")||v.equals("маму")||v.equals("мамой"))return "мама";
+        return v;
+    }
     private void performContactCall(String name){
+        android.database.Cursor cursor=null;
         try{
-            Uri lookup=android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI;
-            Uri queryUri=lookup.buildUpon().appendPath(name).build();
-            android.database.Cursor cursor=getContentResolver().query(queryUri,
+            String wanted=normalizeContactSearch(name);
+            if(wanted.isEmpty()){speakNative("Скажите имя контакта ещё раз.",1f,1f,1f);return;}
+            cursor=getContentResolver().query(
+                android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},
-                null,null,null);
-            String number=null;String matchedName=null;
-            if(cursor!=null){try{if(cursor.moveToFirst()){matchedName=cursor.getString(0);number=cursor.getString(1);}}finally{cursor.close();}}
-            if(number==null||number.trim().isEmpty()){
-                speakNative("Не нашёл контакт "+name+". Проверьте имя в телефонной книге.",1f,1f,1f);return;
+                null,null,android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" COLLATE LOCALIZED ASC");
+            String number=null;String matchedName=null;String partialNumber=null;String partialName=null;
+            if(cursor!=null){
+                while(cursor.moveToNext()){
+                    String display=cursor.getString(0), candidateNumber=cursor.getString(1);
+                    String candidate=normalizeContactSearch(display);
+                    if(candidateNumber==null||candidateNumber.trim().isEmpty())continue;
+                    if(candidate.equals(wanted)){matchedName=display;number=candidateNumber;break;}
+                    if(partialNumber==null&&(candidate.startsWith(wanted)||wanted.startsWith(candidate)||candidate.contains(wanted)||wanted.contains(candidate))){
+                        partialName=display;partialNumber=candidateNumber;
+                    }
+                }
             }
+            if(number==null){number=partialNumber;matchedName=partialName;}
+            if(number==null||number.trim().isEmpty()){
+                speakNative("Не нашёл контакт "+name+". Проверьте, как он записан в телефонной книге.",1f,1f,1f);return;
+            }
+            android.util.Log.i("JarvisContacts","Matched contact: "+matchedName);
             Intent call=new Intent(Intent.ACTION_CALL,Uri.parse("tel:"+Uri.encode(number)));
             startActivity(call);
         }catch(SecurityException e){speakNative("Нет разрешения на звонки. Разрешите доступ к контактам и телефону.",1f,1f,1f);}
         catch(Exception e){android.util.Log.e("JarvisContacts","Contact call failed",e);speakNative("Не удалось позвонить контакту.",1f,1f,1f);}
+        finally{if(cursor!=null)cursor.close();}
     }
     private String normalizeAppName(String value){
         return value.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
