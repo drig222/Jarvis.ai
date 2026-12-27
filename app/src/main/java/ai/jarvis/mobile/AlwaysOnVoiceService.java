@@ -489,12 +489,14 @@ public class AlwaysOnVoiceService extends Service {
         String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е")
             .replaceAll("[^\\p{L}\\p{N}]","").trim();
         v=v.replaceFirst("^(моей|моему|мою|моего|моим|мой|моя|моих|пожалуйста)+","");
-        if(v.matches("мам.*"))return "мама";
-        if(v.matches("пап.*"))return "папа";
-        if(v.matches("бабуш.*|бабул.*"))return "бабушка";
-        if(v.matches("дедуш.*|дедул.*"))return "дедушка";
-        if(v.matches("сестр.*"))return "сестра";
-        if(v.matches("брат.*"))return "брат";
+        // Recognize only known family-name forms. Do not collapse every name
+        // beginning with "мам"/"пап" into the same contact.
+        if(v.matches("мам(а|е|у|ой|ы|уля|улечка|очка|очк[аиу]|усик)"))return "мама";
+        if(v.matches("пап(а|е|у|ой|ы|уля|очка|очк[аиу]|ик)"))return "папа";
+        if(v.matches("бабушк(а|е|у|ой|и)|бабул(я|е|ю|ей|и)"))return "бабушка";
+        if(v.matches("дедушк(а|е|у|ой|и)|дедул(я|е|ю|ей|и)"))return "дедушка";
+        if(v.matches("сестр(а|е|у|ой|ы)"))return "сестра";
+        if(v.matches("брат(а|у|ом|е)?"))return "брат";
         return v;
     }
     private boolean handleCallCommand(String command){
@@ -520,7 +522,11 @@ public class AlwaysOnVoiceService extends Service {
                 String name=cursor.getString(0),number=cursor.getString(1);
                 if(name==null||number==null||number.trim().isEmpty())continue;
                 String candidate=normalizeSpokenContact(name);
-                boolean match=candidate.equals(wanted)||candidate.startsWith(wanted)||wanted.startsWith(candidate)||candidate.contains(wanted);
+                boolean familyTarget= wanted.equals("мама")||wanted.equals("папа")||wanted.equals("бабушка")||wanted.equals("дедушка")||wanted.equals("сестра")||wanted.equals("брат");
+                // For family labels require a canonical exact match; partial-name
+                // matching can otherwise offer unrelated contacts.
+                boolean match=familyTarget?candidate.equals(wanted):
+                    (candidate.equals(wanted)||candidate.startsWith(wanted)||wanted.startsWith(candidate)||candidate.contains(wanted));
                 if(!match)continue;
                 boolean duplicate=false;
                 for(PhoneMatch m:matches)if(m.number.replaceAll("\\D","").equals(number.replaceAll("\\D",""))){duplicate=true;break;}
