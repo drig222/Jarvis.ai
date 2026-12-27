@@ -559,12 +559,38 @@ public class AlwaysOnVoiceService extends Service {
     }
     private void placeCall(PhoneMatch match){
         try{
-            if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){say("Нет разрешения на совершение звонков.");return;}
-            notifyStatus("Звоню: "+match.name);
-            say("Звоню "+match.name+", сэр.");
+            boolean directCallAllowed=checkSelfPermission(Manifest.permission.CALL_PHONE)==PackageManager.PERMISSION_GRANTED;
+            notifyStatus((directCallAllowed?"Звоню: ":"Открываю набор номера: ")+match.name);
+            say(directCallAllowed?"Звоню "+match.name+", сэр.":"Открываю номер "+match.name+" в звонилке. Нажмите кнопку вызова, сэр.");
             handler.postDelayed(()->{
-                try{Intent call=new Intent(Intent.ACTION_CALL,Uri.fromParts("tel",match.number,null));call.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(call);}
-                catch(Exception e){Log.e(TAG,"call launch failed",e);notifyStatus("Не удалось открыть вызов.");}
+                try{
+                    Uri phoneUri=Uri.fromParts("tel",match.number,null);
+                    Intent call=new Intent(directCallAllowed?Intent.ACTION_CALL:Intent.ACTION_DIAL,phoneUri);
+                    call.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(call);
+                }catch(SecurityException denied){
+                    Log.w(TAG,"Direct call permission denied; falling back to dialer",denied);
+                    try{
+                        Intent dial=new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",match.number,null));
+                        dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(dial);
+                        notifyStatus("Номер открыт в звонилке: "+match.name);
+                    }catch(Exception fallbackError){
+                        Log.e(TAG,"Cannot open dialer fallback",fallbackError);
+                        say("Не удалось открыть приложение телефона, сэр.");
+                    }
+                }catch(Exception e){
+                    Log.e(TAG,"call launch failed",e);
+                    try{
+                        Intent dial=new Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",match.number,null));
+                        dial.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(dial);
+                        notifyStatus("Номер открыт в звонилке: "+match.name);
+                    }catch(Exception fallbackError){
+                        Log.e(TAG,"dialer fallback failed",fallbackError);
+                        say("Не удалось открыть приложение телефона, сэр.");
+                    }
+                }
             },900);
         }catch(Exception e){Log.e(TAG,"call failed",e);say("Не удалось выполнить звонок.");}
     }
