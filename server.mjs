@@ -7,6 +7,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const key = process.env.OPENROUTER_API_KEY;
 const model = process.env.OPENROUTER_MODEL || 'openrouter/free';
+let freeModelRateLimitedUntil = 0;
 
 const knowledge = [
   {title:'Как работает интернет',tags:['интернет','сеть','веб','сайт'],content:'Интернет — глобальная сеть соединённых компьютеров и серверов. Устройства обмениваются данными по сетевым протоколам. Веб-сайты обычно открываются через HTTP или HTTPS, а DNS преобразует доменные имена в IP-адреса.'},
@@ -48,6 +49,16 @@ function searchKnowledge(query) {
     return {item,score};
   }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,4);
   return scored.map(x=>x.item);
+}
+
+function offlineFallback(message) {
+  const results = searchKnowledge(message);
+  if (results.length) {
+    return 'Дневной лимит бесплатной онлайн-модели исчерпан. Пока отвечаю из локальной базы J.A.R.V.I.S. — это не ответ нейросети:\n\n' +
+      results.map((item,i)=>(i+1)+'. '+item.title+'\n'+item.content).join('\n\n') +
+      '\n\nДля полного онлайн-ответа попробуйте позже или подключите платную модель в OpenRouter.';
+  }
+  return 'Дневной лимит бесплатной онлайн-модели исчерпан. Для этого вопроса локальной базы недостаточно. Переключитесь в режим «Офлайн» для доступных локальных ответов или попробуйте онлайн позже. Для полного онлайн-доступа можно пополнить баланс OpenRouter.';
 }
 
 const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помощник и опытный программист. Отвечай естественно и преимущественно по-русски. Не представляйся заново в каждом ответе. Обращайся «сэр» умеренно. ВАЖНО: понимай сообщения с опечатками, пропущенными буквами, ошибками клавиатуры и неточностями распознавания речи; восстанавливай наиболее вероятный смысл по контексту. Не говори «не распознаю» и не отказывайся только из-за опечатки. Если смысл запроса в целом ясен — сразу выполняй его. Если есть несколько существенно разных трактовок — задай один короткий уточняющий вопрос. Запросы вроде «создай код игры», «напиши игру», «сделай сайт», «напиши программу» — полноценные задания по программированию: предложи разумные значения по умолчанию и выдай конкретный рабочий код с указанием имени файла и способа запуска. Для игр по умолчанию делай простую запускаемую HTML/CSS/JavaScript-версию в одном файле, если пользователь не указал платформу или язык. Не заменяй код общими советами и не утверждай, что запускал или проверил код, если этого не делал. Для больших проектов сначала дай рабочий минимальный вариант, затем объясни, как расширить его. Для запросов на создание 3D, анимации и игр: создавай самостоятельные интерактивные браузерные проекты. По умолчанию верни один полный HTML-файл в блоке ```html ... ```, с CSS и JavaScript внутри; для 3D используй WebGL или CSS 3D, для анимации — requestAnimationFrame, для игр — управление клавиатурой/касанием, игровой цикл, счёт и перезапуск. Сделай понятный интерфейс и адаптацию под телефон. Не ограничивайся описанием или псевдокодом. Если проект слишком большой, сначала дай компактную запускаемую версию. Не утверждай, что модель или файл уже экспортированы, если это не так. Для простых практических вопросов (например, как установить приложение или игру) отвечай сразу, коротко и пошагово. Если пользователь прислал фото задания, прочитай условие с изображения, реши его и объясни ход решения понятным языком. Для школьных задач сначала покажи правило или формулу, затем решение и проверку.';
@@ -156,7 +167,9 @@ const server = http.createServer(async (req,res) => {
       return send(res,200,{answer,source:'offline-knowledge-base',results:results.map(x=>x.title)});
     }
 
-    if (!key) return send(res,503,{error:'Система временно недоступна. Пожалуйста, попробуйте позже.'});
+    if (!key) return send(res,503,{error:'Не настроен ключ OpenRouter. Добавьте OPENROUTER_API_KEY в переменные окружения Render.'});
+    if (Date.now() < freeModelRateLimitedUntil && !imageData && parsed.research !== true)
+      return send(res,200,{answer:offlineFallback(message),source:'offline-fallback'});
 
     let webSources=[];
     if(parsed.research===true){
@@ -180,8 +193,15 @@ const server = http.createServer(async (req,res) => {
       });
       if (!upstream.ok) {
         const data=await upstream.json().catch(()=>({}));
-        console.error('AI provider request failed:', upstream.status, data?.error?.message || 'unknown error');
-        return send(res,502,{error:'Не удалось получить ответ. Система временно перегружена — попробуйте ещё раз, сэр.'});
+        const providerMessage=data?.error?.message || 'unknown error';
+        console.error('AI provider request failed:', upstream.status, providerMessage);
+        if (upstream.status === 429 && /free-models-per-day|rate.?limit/i.test(providerMessage)) {
+          freeModelRateLimitedUntil = Date.now() + 30 * 60 * 1000;
+          if (!imageData && parsed.research !== true)
+            return send(res,200,{answer:offlineFallback(message),source:'offline-fallback'});
+          return send(res,429,{error:'Исчерпан дневной лимит бесплатной онлайн-модели OpenRouter. Фото и интернет-поиск снова заработают после сброса лимита или подключения платной модели.',code:'FREE_MODEL_DAILY_LIMIT'});
+        }
+        return send(res,502,{error:'AI-провайдер отклонил запрос ('+upstream.status+'): '+providerMessage});
       }
       if (!upstream.body) return send(res,502,{error:'Потоковый ответ временно недоступен. Попробуйте ещё раз, сэр.'});
       res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no','Access-Control-Allow-Origin':'*'});
