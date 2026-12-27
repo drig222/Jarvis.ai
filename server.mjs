@@ -30,23 +30,24 @@ const server = http.createServer(async (req,res) => {
     let parsed; try { parsed=JSON.parse(body || '{}'); } catch { return send(res,400,{error:'Некорректный JSON.'}); }
     const message = typeof parsed.message === 'string' ? parsed.message.trim() : '';
     if (!message) return send(res,400,{error:'Пустое сообщение.'});
-    const contents=[];
+    const messages=[{role:'system',content:prompt}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-12):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
-        contents.push({role:item.role==='assistant'?'model':'user',parts:[{text:item.content.slice(0,4000)}]});
-    contents.push({role:'user',parts:[{text:message.slice(0,4000)}]});
+        messages.push({role:item.role,content:item.content.slice(0,4000)});
+    messages.push({role:'user',content:message.slice(0,4000)});
     try {
-      const upstream=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent?key='+encodeURIComponent(key),{
+      const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({systemInstruction:{parts:[{text:prompt}]},contents,generationConfig:{temperature:0.7}})
+        headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
+        body:JSON.stringify({model,messages,temperature:0.7})
       });
       const data=await upstream.json().catch(()=>({}));
-      if (!upstream.ok) return send(res,502,{error:'Ошибка Gemini: '+(data?.error?.message || upstream.status)});
-      const answer=(data.candidates||[]).flatMap(c=>c.content?.parts||[]).map(p=>p.text||'').filter(Boolean).join('\n').trim();
-      if (!answer) return send(res,502,{error:'Gemini не вернул текстовый ответ.'});
-      return send(res,200,{answer});
-    } catch { return send(res,502,{error:'Не удалось связаться с сервисом Gemini.'}); }
+      if (!upstream.ok) return send(res,502,{error:'Ошибка OpenRouter: '+(data?.error?.message || upstream.status)});
+      const answer=data.choices?.[0]?.message?.content;
+      const textAnswer=typeof answer==='string'?answer:Array.isArray(answer)?answer.map(p=>p.text||'').join('\\n'):'';
+      if (!textAnswer.trim()) return send(res,502,{error:'OpenRouter не вернул текстовый ответ.'});
+      return send(res,200,{answer:textAnswer.trim()});
+    } catch { return send(res,502,{error:'Не удалось связаться с сервисом OpenRouter.'}); }
   }
   return send(res,404,{error:'Страница или API-маршрут не найдены.'});
 });
