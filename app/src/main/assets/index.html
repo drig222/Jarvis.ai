@@ -275,12 +275,13 @@ function offlineAnswer(text){
 function setMode(mode){workMode=mode==='offline'?'offline':'online';try{localStorage.setItem('jarvis-mode',workMode)}catch{}try{if(window.JarvisNative&&JarvisNative.setOfflineMode)JarvisNative.setOfflineMode(workMode==='offline')}catch{}$('modeSelect').value=workMode;$('modeNote').textContent=workMode==='offline'?'Автономный режим закреплён до вашего ручного переключения. Скажите «Джарвис», чтобы начать разговор.':'Онлайн: запросы отправляются облачной модели. Требуется интернет.';setHint(workMode==='offline'?'Офлайн-учебник 7 класса: алгебра, геометрия, вероятность и статистика.':'Онлайн-режим активен. Требуется подключение к интернету.');setStatus(workMode==='offline'?'ОФЛАЙН':'ОНЛАЙН')}
 $('modeSelect').addEventListener('change',e=>setMode(e.target.value));setMode(workMode);
 
+function isLiveInfoRequest(text){return /(?:погод|температур|дожд|снег|ветер|прогноз|сколько\\s+(?:(?:сейчас|щас)\\s+)?времен|котор(?:ый|ое)\\s+(?:сейчас\\s+)?час|котор(?:ое|ый)\\s+сейчас\\s+время|время\\s+в|сейчас\\s+время)/iu.test(text||'')}
 async function sendMessage(text){
  text=text.trim();if(!text&&attachedImage)text='Реши задачу на прикреплённой фотографии. Перепиши условие и реши пошагово.';if(!text){setHint('Напишите вопрос или прикрепите фотографию задачи');return}if(busy){setHint('Подождите, предыдущий запрос ещё выполняется');return}
- add(text+(attachedImage?'\n📷 Фото приложено':''),'user');history.push({role:'user',content:text});if(history.length>24)history=history.slice(-24);input.value='';input.style.height='';busy=true;$('send').disabled=true;setStatus(workMode==='offline'?'ИЩУ В ЛОКАЛЬНОЙ БАЗЕ':'ОБРАБАТЫВАЮ','active');
+ add(text+(attachedImage?'\n📷 Фото приложено':''),'user');history.push({role:'user',content:text});if(history.length>24)history=history.slice(-24);input.value='';input.style.height='';busy=true;$('send').disabled=true;setStatus(workMode==='offline'&&!isLiveInfoRequest(text)?'ИЩУ В ЛОКАЛЬНОЙ БАЗЕ':'ОБРАБАТЫВАЮ','active');
  let answer='',bodyEl=null;
  try{
-  if(workMode==='offline'){if(attachedImage){add('Чтобы разобрать фотографию, переключитесь в онлайн-режим. Фото останется прикреплённым.','assistant');return}answer=offlineAnswer(text);add(answer,'assistant');speak(answer);history.push({role:'assistant',content:answer});return}
+  if(workMode==='offline'&&!isLiveInfoRequest(text)){if(attachedImage){add('Чтобы разобрать фотографию, переключитесь в онлайн-режим. Фото останется прикреплённым.','assistant');return}answer=offlineAnswer(text);add(answer,'assistant');speak(answer);history.push({role:'assistant',content:answer});return}
   const response=await fetch(API_BASE+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text+(attachedTextFile||''),history:history.slice(-5,-1),image:attachedImage,research:researchEnabled}),signal:AbortSignal.timeout(45000)});
   if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.error||'Сервис временно недоступен')}
   if(!response.body)throw new Error('Ответ сервера пуст. Обновите страницу.');
