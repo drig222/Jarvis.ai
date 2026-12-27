@@ -192,11 +192,16 @@ const server = http.createServer(async (req,res) => {
 
     if (asksWeather || asksTime) {
       const isOryol = /(^|[^а-яё])ор[её]л(?:е|а|у|ом)?(?=$|[^а-яё])/i.test(normalized);
-      if (asksTime && !asksWeather && isOryol) {
-        const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
-        return send(res,200,{answer:'В Орле сейчас ' + localTime + ' (московское время, UTC+3).',source:'live-time'});
-      }
       const city = isOryol ? 'Орёл, Россия' : extractCity(message).replace(/\s*\([^)]*\)/g,'').trim();
+      const explicitCity = /\b(?:в|во|городе|для)\s+[а-яёa-z]/i.test(normalized)
+        || /\b(?:ор[её]л|москв|амстердам|лондон|берлин|париж|рим|казан|питер|санкт-петербург|новосибирск|екатеринбург|сочи|краснодар|токио|дубай|нью-йорк)\b/i.test(normalized);
+      if (asksTime && !asksWeather && !explicitCity) {
+        const requestedZone = typeof parsed.deviceTimeZone === 'string' ? parsed.deviceTimeZone : '';
+        let zone = 'Europe/Moscow';
+        try { if (requestedZone && new Intl.DateTimeFormat('ru-RU',{timeZone:requestedZone}).resolvedOptions().timeZone) zone=requestedZone; } catch {}
+        const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:zone,hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
+        return send(res,200,{answer:'По местному времени телефона сейчас ' + localTime + '.',source:'live-time',timeZone:zone});
+      }
       try {
         const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=10&language=ru&format=json', {signal:AbortSignal.timeout(9000)});
         if (!geoRes.ok) throw new Error('Geocoding request failed');
