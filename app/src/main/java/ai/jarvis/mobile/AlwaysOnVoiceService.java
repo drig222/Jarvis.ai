@@ -748,6 +748,7 @@ public class AlwaysOnVoiceService extends Service {
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
             JSONObject body=new JSONObject();
             body.put("message",question);
+            body.put("deviceTimeZone",TimeZone.getDefault().getID());
             synchronized(chatHistory){body.put("history",new JSONArray(chatHistory.toString()));}
             body.put("research",false);
             body.put("voice",true);
