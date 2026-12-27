@@ -25,7 +25,8 @@ public class AlwaysOnVoiceService extends Service {
     private SpeechRecognizer recognizer;
     private TextToSpeech tts;
     private PowerManager.WakeLock wakeLock;
-    private boolean running=false, speaking=false, awaitingCommand=false;
+    private boolean running=false, speaking=false, awaitingCommand=false, ttsReady=false;
+    private String pendingSpeech=null;
     private final JSONArray chatHistory=new JSONArray();
     private final ArrayList<PhoneMatch> pendingCallMatches=new ArrayList<>();
     private final Runnable commandTimeout=()->{if(awaitingCommand){awaitingCommand=false;say("Время ожидания команды истекло, сэр.");}};
@@ -38,16 +39,25 @@ public class AlwaysOnVoiceService extends Service {
         wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
         wakeLock.acquire();
         tts=new TextToSpeech(this,status->{
-            if(status==TextToSpeech.SUCCESS){
-                tts.setLanguage(new Locale("ru","RU"));
+            handler.post(()->{
+                if(status!=TextToSpeech.SUCCESS){ttsReady=false;notifyStatus("Android не запустил синтез речи. Проверьте движок «Преобразование текста в речь».");return;}
+                int languageStatus=tts.setLanguage(new Locale("ru","RU"));
+                if(languageStatus==TextToSpeech.LANG_MISSING_DATA||languageStatus==TextToSpeech.LANG_NOT_SUPPORTED){
+                    ttsReady=false;
+                    notifyStatus("Не установлен русский голос. Откройте настройки Android → Спец. возможности → Преобразование текста в речь и скачайте русский.");
+                    return;
+                }
                 tts.setSpeechRate(1.0f);
                 if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
                     @Override public void onDone(String id){handler.post(()->{speaking=false;awaitingCommand=true;handler.removeCallbacks(commandTimeout);handler.postDelayed(commandTimeout,30000);notifyStatus("Слушаю продолжение разговора ещё 30 секунд.");restart();});}
-                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Ошибка озвучивания. Проверьте движок речи и громкость.");restart();});}
+                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Android не смог озвучить ответ. Проверьте русский голос в настройках.");restart();});}
                 });
-            } else notifyStatus("Не удалось запустить синтез речи Android.");
+                ttsReady=true;
+                notifyStatus("Русский голос готов.");
+                if(pendingSpeech!=null){String queued=pendingSpeech;pendingSpeech=null;speakNow(queued);}
+            });
         });
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
@@ -235,16 +245,23 @@ public class AlwaysOnVoiceService extends Service {
         handler.post(()->say(result));
     }
     private void say(String text){
+        if(!ttsReady||tts==null){
+            pendingSpeech=text;
+            speaking=false;
+            notifyStatus("Жду запуска русского голоса Android. Если загрузка не заканчивается — скачайте русский голос в настройках TTS.");
+            return;
+        }
+        speakNow(text);
+    }
+    private void speakNow(String text){
         speaking=true;
         notifyStatus("Отвечаю голосом…");
-        if(tts!=null){
-            tts.setSpeechRate(1.0f);
-            Bundle params=new Bundle();
-            params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,1.0f);
-            params.putFloat(TextToSpeech.Engine.KEY_PARAM_PAN,0.0f);
-            int result=tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
-            if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Ошибка TTS. Проверьте движок речи.");restart();}
-        }else{speaking=false;notifyStatus("Синтез речи не готов.");restart();}
+        tts.setSpeechRate(1.0f);
+        Bundle params=new Bundle();
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,1.0f);
+        params.putFloat(TextToSpeech.Engine.KEY_PARAM_PAN,0.0f);
+        int result=tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
+        if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Ошибка запуска озвучивания. Проверьте движок и русский голос Android.");restart();}
     }
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
     @Override public void onDestroy(){
