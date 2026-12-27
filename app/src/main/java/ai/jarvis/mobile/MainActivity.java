@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
         });}
     }
     private String normalizeContactSearch(String value){
-        String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е").replaceAll("[^\p{L}\p{N}]","");
+        String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е").replaceAll("[^\\p{L}\\p{N}]","");
         if(v.matches("мам.*"))return "мама";
         if(v.matches("пап.*"))return "папа";
         if(v.matches("бабуш.*|бабул.*"))return "бабушка";
