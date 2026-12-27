@@ -104,9 +104,15 @@ public class MainActivity extends Activity {
                 String digits=value==null?"":value.replaceAll("\\D","");
                 if(digits.length()<7||digits.length()>15){speakNative("Проверьте номер телефона.",1f,1f,1f);return;}
                 try{
-                    String link="https://t.me/cyberf6623wbot?text="+java.net.URLEncoder.encode(digits,"UTF-8");
-                    Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse(link));
-                    startActivity(intent);
+                    String encoded=java.net.URLEncoder.encode(digits,"UTF-8");
+                    Uri telegramUri=Uri.parse("tg://resolve?domain=cyberf6623wbot&text="+encoded);
+                    Intent intent=new Intent(Intent.ACTION_VIEW,telegramUri);
+                    try{
+                        startActivity(intent);
+                    }catch(android.content.ActivityNotFoundException noTelegramHandler){
+                        String fallback="https://t.me/cyberf6623wbot?text="+encoded;
+                        startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(fallback)));
+                    }
                 }catch(Exception e){android.util.Log.e("JarvisVoice","Cannot open Sherlock bot",e);speakNative("Не удалось открыть Telegram.",1f,1f,1f);}
             });
         }
