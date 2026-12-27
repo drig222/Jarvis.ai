@@ -223,12 +223,14 @@ public class AlwaysOnVoiceService extends Service {
         }catch(Exception e){Log.e(TAG,"API request failed",e);answer="Не удалось связаться с сервером. Проверьте интернет."; }
         final String result=answer;
         synchronized(chatHistory){
-            chatHistory.put(new JSONObject().put("role","user").put("content",question));
-            chatHistory.put(new JSONObject().put("role","assistant").put("content",result));
-            JSONArray trimmed=new JSONArray();
-            for(int i=Math.max(0,chatHistory.length()-8);i<chatHistory.length();i++)trimmed.put(chatHistory.optJSONObject(i));
-            while(chatHistory.length()>0)chatHistory.remove(0);
-            for(int i=0;i<trimmed.length();i++)chatHistory.put(trimmed.optJSONObject(i));
+            try{
+                chatHistory.put(new JSONObject().put("role","user").put("content",question));
+                chatHistory.put(new JSONObject().put("role","assistant").put("content",result));
+                JSONArray trimmed=new JSONArray();
+                for(int i=Math.max(0,chatHistory.length()-8);i<chatHistory.length();i++)trimmed.put(chatHistory.optJSONObject(i));
+                while(chatHistory.length()>0)chatHistory.remove(0);
+                for(int i=0;i<trimmed.length();i++)chatHistory.put(trimmed.optJSONObject(i));
+            }catch(JSONException historyError){Log.e(TAG,"conversation history update failed",historyError);}
         }
         handler.post(()->say(result));
     }
