@@ -42,8 +42,10 @@ public class AlwaysOnVoiceService extends Service {
         wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
         wakeLock.acquire();
         try{
-            List<TextToSpeech.EngineInfo> installed=new TextToSpeech(this).getEngines();
+            TextToSpeech probe=new TextToSpeech(this);
+            List<TextToSpeech.EngineInfo> installed=probe.getEngines();
             for(TextToSpeech.EngineInfo info:installed)if(info!=null&&info.name!=null)ttsEngineNames.add(info.name);
+            probe.shutdown();
         }catch(Exception e){Log.w(TAG,"Cannot enumerate TTS engines",e);}
         initTtsEngine();
         handler.postDelayed(ttsInitTimeout,12000);
