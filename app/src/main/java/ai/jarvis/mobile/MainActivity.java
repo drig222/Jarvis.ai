@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void speak(String text,float rate,float pitch,float volume){runOnUiThread(()->speakNative(text,rate,pitch,volume));}
         @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->{if(nativeTts!=null)nativeTts.stop();pendingNativeSpeech=null;});}
         @JavascriptInterface public boolean isNativeTtsAvailable(){return nativeTts!=null;}
+        @JavascriptInterface public void setOfflineMode(boolean enabled){getSharedPreferences("jarvis_settings",MODE_PRIVATE).edit().putBoolean("offline_mode",enabled).apply();}
         @JavascriptInterface public void startAlwaysOn(){runOnUiThread(()->{
             if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                 startVoiceAfterPermission=true;
