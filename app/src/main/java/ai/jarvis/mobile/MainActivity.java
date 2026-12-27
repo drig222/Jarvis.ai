@@ -121,7 +121,12 @@ public class MainActivity extends Activity {
     }
     private void startVoiceService(){
         startVoiceAfterPermission=false;
-        // Contacts and phone permissions are only needed for calling, not for voice listening.
+        if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(android.Manifest.permission.CALL_PHONE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            startVoiceAfterCallPermission=true;
+            requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.CALL_PHONE},CALL_PERMISSION_REQUEST);
+            return;
+        }
         requestNotificationPermissionThenStart();
     }
     private void launchVoiceService(){
@@ -174,8 +179,11 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
         if(requestCode==CALL_PERMISSION_REQUEST){
+            boolean contactsGranted=checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            boolean callGranted=checkSelfPermission(android.Manifest.permission.CALL_PHONE)==android.content.pm.PackageManager.PERMISSION_GRANTED;
             startVoiceAfterCallPermission=false;
-            launchVoiceService();
+            if(contactsGranted&&callGranted)requestNotificationPermissionThenStart();
+            else showVoiceStartError("Для голосовых звонков JARVIS нужны разрешения «Контакты» и «Телефон». Разрешите их в настройках приложения.");
             return;
         }
         if(requestCode==NOTIFICATION_PERMISSION_REQUEST){
