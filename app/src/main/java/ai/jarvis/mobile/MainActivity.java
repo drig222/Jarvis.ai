@@ -25,6 +25,9 @@ public class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST = 4103;
     private static final int CALL_PERMISSION_REQUEST = 4104;
     private static final int NOTIFICATION_PERMISSION_REQUEST = 4105;
+    private static final int LOCATION_PERMISSION_REQUEST = 4106;
+    private android.webkit.GeolocationPermissions.Callback pendingGeoCallback;
+    private String pendingGeoOrigin;
     private WebView web;
     private PermissionRequest pendingAudioRequest;
     private ValueCallback<Uri[]> pendingFileCallback;
@@ -54,6 +57,7 @@ public class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setGeolocationEnabled(true);
         settings.setAllowFileAccessFromFileURLs(true);
         settings.setAllowUniversalAccessFromFileURLs(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
@@ -63,6 +67,18 @@ public class MainActivity extends Activity {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (pendingFileCallback != null) pendingFileCallback.onReceiveValue(null);
                 pendingFileCallback = callback; openImagePicker(); return true;
+            }
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback callback) {
+                runOnUiThread(() -> {
+                    if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                       checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        callback.invoke(origin,true,false);
+                    } else {
+                        pendingGeoOrigin=origin;
+                        pendingGeoCallback=callback;
+                        requestPermissions(new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION},LOCATION_PERMISSION_REQUEST);
+                    }
+                });
             }
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(() -> {
@@ -322,6 +338,17 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==LOCATION_PERMISSION_REQUEST){
+            boolean granted=checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+            if(pendingGeoCallback!=null){
+                pendingGeoCallback.invoke(pendingGeoOrigin,granted,false);
+                pendingGeoCallback=null;
+                pendingGeoOrigin=null;
+            }
+            if(!granted) speakNative("Доступ к местоположению не предоставлен. Разрешите геолокацию в настройках Android.",1f,1f,1f);
+            return;
+        }
         if(requestCode==CALL_PERMISSION_REQUEST){
             boolean contactsGranted=checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
             boolean callGranted=checkSelfPermission(android.Manifest.permission.CALL_PHONE)==android.content.pm.PackageManager.PERMISSION_GRANTED;
