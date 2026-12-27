@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        web.loadUrl("https://jarvis-ai-2xrb.onrender.com");
+        web.loadUrl("file:///android_asset/index.html");
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
