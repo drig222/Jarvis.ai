@@ -26,7 +26,7 @@ public class AlwaysOnVoiceService extends Service {
     private SpeechRecognizer recognizer;
     private TextToSpeech tts;
     private PowerManager.WakeLock wakeLock;
-    private boolean running=false, speaking=false, awaitingCommand=false, ttsReady=false;
+    private boolean running=false, speaking=false, awaitingCommand=false, ttsReady=false, awaitingSherlockNumber=false;
     private String pendingSpeech=null;
     private final ArrayList<String> ttsEngineNames=new ArrayList<>();
     private int ttsEngineIndex=0, ttsInitGeneration=0;
@@ -466,10 +466,12 @@ public class AlwaysOnVoiceService extends Service {
                 || lower.matches("^(найди|найти|поищи)\\s+по\\s+номеру(.*)$");
         boolean phoneCheck=lower.matches("^(проверь|проверить|пробей|пробить|узнай|узнать)\\s+(этот\\s+)?(номер|телефон)(.*)$")
                 || lower.matches("^(что за|информация о)\\s+(номер|телефон)(.*)$");
-        if(!findPerson&&!phoneCheck)return false;
+        boolean followupNumber=awaitingSherlockNumber&&lower.matches("^\\+?[\\d\\s().-]{7,20}$");
+        if(!findPerson&&!phoneCheck&&!followupNumber)return false;
         String digits=command.replaceAll("\\D","");
-        if(digits.length()<7){say("Назовите номер телефона полностью, сэр.");return true;}
+        if(digits.length()<7){if(findPerson){awaitingSherlockNumber=true;say("Назовите номер телефона, сэр.");}else say("Назовите номер телефона полностью, сэр.");return true;}
         if(digits.length()>15){say("В номере слишком много цифр. Проверьте его и повторите.");return true;}
+        awaitingSherlockNumber=false;
         try{
             String deepLink="https://t.me/cyberf6623wbot?text="+java.net.URLEncoder.encode(digits,"UTF-8");
             Intent openBot=new Intent(Intent.ACTION_VIEW,Uri.parse(deepLink));
