@@ -523,7 +523,7 @@ public class AlwaysOnVoiceService extends Service {
     }
     private boolean isOryolTimeRequest(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
-        return isTimeRequest(q) && q.matches(".*(^|[^\\p{L}])(орел|орле|орла|орлу|орлом)([^\\p{L}]|$).*");
+        return isTimeRequest(q) && q.matches(".*(орел|орле|орла|орлу|орлом).*");
     }
     private void askServer(String question){
         // Resolve Oryol time locally before offline/online routing. This avoids
