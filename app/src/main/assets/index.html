@@ -96,8 +96,14 @@ async function sendMessage(text){
  }catch(error){const message=/Failed to fetch|NetworkError|Load failed|timeout/i.test(error.message)?'Нет связи с онлайн-сервисом. Переключитесь в режим «Офлайн», чтобы искать во встроенной базе.':error.message;if(bodyEl)bodyEl.textContent=message;else add(message,'assistant');setHint(message);setStatus('ОШИБКА СВЯЗИ','error')}
  finally{busy=false;$('send').disabled=false;if(workMode==='offline')setStatus('ОФЛАЙН-РЕЖИМ');else if($('status').textContent!=='ОШИБКА СВЯЗИ')setStatus('СИСТЕМА ГОТОВА')}
 }
-$('form').addEventListener('submit',e=>{e.preventDefault();sendMessage(input.value)});
-$('send').addEventListener('click',e=>{e.preventDefault();sendMessage(input.value)});
+function handleSendEvent(e){
+ e.preventDefault();
+ const message=input.value.trim();
+ if(!message){setHint('Введите сообщение, сэр.');input.focus();return}
+ if(busy){setHint('Подождите, предыдущий запрос ещё выполняется.');return}
+ sendMessage(message).catch(error=>{setHint('Ошибка отправки: '+(error?.message||'неизвестная ошибка'));setStatus('ОШИБКА ОТПРАВКИ','error');busy=false;$('send').disabled=false});
+}
+$('form').addEventListener('submit',handleSendEvent);
 input.addEventListener('input',()=>{input.style.height='auto';input.style.height=Math.min(input.scrollHeight,130)+'px'});
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('form').requestSubmit()}});
 let recognitionShouldRun=false, recognitionFinal='', recognitionRestartTimer=null, pendingSpeechSend=false, micPointerHeld=false;
