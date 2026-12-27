@@ -46,7 +46,8 @@ footer{text-align:center;color:#607b90;font-size:10px;letter-spacing:1px;padding
 <script>
 const $=id=>document.getElementById(id), chat=$('chat'), input=$('input');
 const API_BASE=location.protocol==='file:'?'https://jarvis-ai-2xrb.onrender.com':'';
-let history=[], speaking=false, recognition=null, listening=false, busy=false, voices=[], selectedVoice='', recognitionSupported=false;\nfunction readSavedMode(){try{return localStorage.getItem('jarvis-mode')||'online'}catch{return 'online'}}\nlet workMode=readSavedMode();
+let history=[], speaking=false, recognition=null, listening=false, busy=false, voices=[], selectedVoice='', recognitionSupported=false;
+function readSavedMode(){try{return localStorage.getItem('jarvis-mode')||'online'}catch{return 'online'}}\nlet workMode=readSavedMode();
 const SpeechRecognition=window.SpeechRecognition||window.webkitSpeechRecognition;
 recognitionSupported=!!SpeechRecognition;
 function setStatus(text,mode='ready'){$('status').textContent=text;$('statusDot').style.background=mode==='error'?'#f17b91':mode==='active'?'#62e8f5':'#5ad7a0';}
