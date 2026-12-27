@@ -491,7 +491,7 @@ public class AlwaysOnVoiceService extends Service {
     private String offlineVoiceAnswer(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
         if(isTimeRequest(q)){
-            String city=q.replaceAll("^(джарвис[, ]*)?","").replaceAll("сколько\\s+(сейчас\\s+)?времен[ия]"," ").replaceAll("котор(ый|ое)\\s+(сейчас\\s+)?час"," ").replaceAll("сейчас\\s+время|время"," ").replaceAll("\\b(в|во|городе|город|сейчас|щас|там|скажи|пожалуйста)\\b"," ").replaceAll("[?!.:,;]"," ").replaceAll("\\s+"," ").trim();
+            String city=q.replaceAll("^(джарвис[, ]*)?","").replaceAll("сколько\\s+(сейчас\\s+)?врем(?:я|ени)"," ").replaceAll("котор(ый|ое)\\s+(сейчас\\s+)?час"," ").replaceAll("сейчас\\s+время|время"," ").replaceAll("\\b(в|во|городе|город|сейчас|щас|там|скажи|пожалуйста)\\b"," ").replaceAll("[?!.:,;]"," ").replaceAll("\\s+"," ").trim();
             Map<String,String> zones=new HashMap<>();
             zones.put("арле","Europe/Paris");zones.put("арль","Europe/Paris");zones.put("орле","Europe/Moscow");zones.put("москве","Europe/Moscow");zones.put("париже","Europe/Paris");zones.put("амстердаме","Europe/Amsterdam");zones.put("лондоне","Europe/London");zones.put("берлине","Europe/Berlin");zones.put("риме","Europe/Rome");zones.put("мадриде","Europe/Madrid");zones.put("стамбуле","Europe/Istanbul");zones.put("нью йорке","America/New_York");zones.put("токио","Asia/Tokyo");zones.put("дубае","Asia/Dubai");
             String zone=zones.get(city);
@@ -511,11 +511,11 @@ public class AlwaysOnVoiceService extends Service {
     }
     private boolean isLiveInfoRequest(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
-        return q.matches(".*(погод|температур|дожд|снег|ветер|прогноз|сколько.*времен|котор.*час|сейчас.*время|время.*в).*");
+        return q.matches(".*(погод|температур|дожд|снег|ветер|прогноз|сколько.*врем(?:я|ени)|котор.*час|сейчас.*время|время.*в).*");
     }
     private boolean isTimeRequest(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
-        return q.matches(".*(сколько.*времен|котор.*час|сейчас.*время|время.*в).*");
+        return q.matches(".*(сколько.*врем(?:я|ени)|котор.*час|сейчас.*время|время.*в).*");
     }
     private void askServer(String question){
         if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&(!isLiveInfoRequest(question)||isTimeRequest(question))){
