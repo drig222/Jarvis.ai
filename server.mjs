@@ -87,10 +87,10 @@ const server = http.createServer(async (req,res) => {
     if (!key) return send(res,503,{error:'Система временно недоступна. Пожалуйста, попробуйте позже.'});
 
     const messages=[{role:'system',content:prompt}];
-    for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-4):[]))
+    for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
-        messages.push({role:item.role,content:item.content.slice(0,1200)});
-    messages.push({role:'user',content:message.slice(0,3000)});
+        messages.push({role:item.role,content:item.content.slice(0,1600)});
+    messages.push({role:'user',content:message.slice(0,4000)});
     try {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
