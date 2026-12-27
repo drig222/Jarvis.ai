@@ -203,7 +203,7 @@ public class AlwaysOnVoiceService extends Service {
                 public void onEndOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
-                    handler.postDelayed(recognitionResultWatchdog,3500);
+                    handler.postDelayed(recognitionResultWatchdog,2200);
                     // Wait without flashing status messages.
                 }
                 public void onError(int e){
@@ -245,6 +245,14 @@ public class AlwaysOnVoiceService extends Service {
                     if(phraseHandled)return;
                     ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String chosen=(a!=null&&!a.isEmpty())?a.get(0):lastPartialTranscript;
+                    // Prefer the provider's highest-confidence complete hypothesis.
+                    float[] confidence=b.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
+                    if(a!=null&&confidence!=null&&confidence.length==a.size()){
+                        int best=0;
+                        for(int n=1;n<confidence.length;n++)if(confidence[n]>confidence[best])best=n;
+                        chosen=a.get(best);
+                    }
+                    // During wake-word activation, never lose the candidate containing the wake word.
                     if(a!=null)for(String candidate:a){if(hasWakeWord(candidate)){chosen=candidate;break;}}
                     if(chosen!=null&&!chosen.trim().isEmpty()){
                         phraseHandled=true;
@@ -272,8 +280,10 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,false);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1200);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,700);
+            ArrayList<String> speechHints=new ArrayList<>(Arrays.asList("Джарвис","Джарвес","пожалуйста","объясни","расскажи","найди","открой","позвони","включи","выключи","сколько","почему","как работает","помоги","повтори","остановись"));
+            i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,950);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,550);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
@@ -467,7 +477,7 @@ public class AlwaysOnVoiceService extends Service {
         int result=tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
         if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Не удалось запустить голос. Переключаюсь на другой движок Android…");handler.post(this::switchToNextTtsEngine);}
     }
-    private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
+    private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,200);}
     @Override public void onDestroy(){
         running=false;
         publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacks(recognitionResultWatchdog);handler.removeCallbacks(conversationTimeout);handler.removeCallbacksAndMessages(null);
