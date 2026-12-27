@@ -499,8 +499,12 @@ public class AlwaysOnVoiceService extends Service {
         if(q.matches(".*(пока|до свидания).*"))return "До встречи, сэр. Я остаюсь в режиме ожидания ключевого слова «Джарвис».";
         return "Я услышал вас, сэр. Сейчас включён автономный режим: могу поддержать простой диалог и помочь с типовыми задачами из локальных материалов. Уточните предмет или продиктуйте условие задачи.";
     }
+    private boolean isLiveInfoRequest(String question){
+        String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
+        return q.matches(".*(погод|температур|дожд|снег|ветер|прогноз|сколько.*времен|котор.*час|сейчас.*время|время.*в).*");
+    }
     private void askServer(String question){
-        if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)){
+        if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&!isLiveInfoRequest(question)){
             String result=offlineVoiceAnswer(question);
             synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
             handler.post(()->say(result));
