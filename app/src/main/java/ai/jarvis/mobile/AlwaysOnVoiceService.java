@@ -223,7 +223,14 @@ public class AlwaysOnVoiceService extends Service {
         try{
             if(recognizer!=null){recognizer.destroy();recognizer=null;}
             if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,1800);return;}
-            recognizer=SpeechRecognizer.createSpeechRecognizer(this);
+            boolean offlineMode=getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false);
+            if(Build.VERSION.SDK_INT>=31&&offlineMode&&SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
+                recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
+                Log.i(TAG,"Using on-device speech recognizer in offline mode");
+            }else{
+                recognizer=SpeechRecognizer.createSpeechRecognizer(this);
+                if(offlineMode)Log.w(TAG,"On-device recognizer unavailable; using system recognizer with offline preference");
+            }
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle p){
                     handler.removeCallbacks(recognitionStartupWatchdog);
@@ -420,12 +427,58 @@ public class AlwaysOnVoiceService extends Service {
             say("Автономный режим выключен, сэр.");
             return;
         }
+        if(handleAlarmCommand(command))return;
         if(handleCallCommand(command))return;
         if(handlePhoneCheckCommand(command))return;
         final String text=command.trim();
         if(text.isEmpty()){restart();return;}
         notifyStatus("Распознано: "+text+". Отправляю запрос…");
         new Thread(()->askServer(text)).start();
+    }
+    private boolean handleAlarmCommand(String command){
+        String q=command==null?"":command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile(
+            "^(?:пожалуйста\\s+)?(?:поставь|установи|создай|заведи)\\s+(?:мне\\s+)?будильник\\s+(?:на|в)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(?:час(?:ов|а)?\\s*)?(утра|дня|вечера|ночи)?[.! ]*$"
+        ).matcher(q);
+        if(!m.matches())return false;
+        int hour=Integer.parseInt(m.group(1));
+        int minute=m.group(2)==null?0:Integer.parseInt(m.group(2));
+        String period=m.group(3)==null?"":m.group(3);
+        if(hour>23||minute>59||(!period.isEmpty()&&(hour==0||hour>12))){
+            say("Не понял время будильника. Назовите, например, восемь утра или семь тридцать вечера.");
+            return true;
+        }
+        if(("дня".equals(period)||"вечера".equals(period))&&hour<12)hour+=12;
+        if(("утра".equals(period)||"ночи".equals(period))&&hour==12)hour=0;
+        final int alarmHour=hour,alarmMinute=minute;
+        Intent alarm=new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
+        alarm.putExtra(android.provider.AlarmClock.EXTRA_HOUR,alarmHour);
+        alarm.putExtra(android.provider.AlarmClock.EXTRA_MINUTES,alarmMinute);
+        alarm.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI,true);
+        alarm.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE,"J.A.R.V.I.S.");
+        alarm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try{
+            android.app.KeyguardManager keyguard=(android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE);
+            boolean locked=keyguard!=null&&keyguard.isKeyguardLocked();
+            if(!locked){
+                startActivity(alarm);
+                say("Передал команду приложению Часы на "+String.format(Locale.ROOT,"%02d:%02d",alarmHour,alarmMinute)+". Проверьте, что будильник появился.");
+            }else{
+                PendingIntent openClock=PendingIntent.getActivity(this,7420,alarm,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+                Notification.Builder notice=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
+                notice.setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                    .setContentTitle("J.A.R.V.I.S. — будильник")
+                    .setContentText("Нажмите, чтобы передать установку будильника на "+String.format(Locale.ROOT,"%02d:%02d",alarmHour,alarmMinute)+" приложению Часы.")
+                    .setAutoCancel(true).setContentIntent(openClock)
+                    .addAction(android.R.drawable.ic_lock_idle_alarm,"Открыть Часы",openClock);
+                ((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(7420,notice.build());
+                say("Телефон заблокирован, поэтому Android не разрешил мне открыть Часы поверх экрана блокировки. Я отправил уведомление. Нажмите его, чтобы подтвердить установку будильника.");
+            }
+        }catch(Exception e){
+            Log.e(TAG,"Cannot hand alarm request to Clock app",e);
+            say("Не удалось передать будильник приложению Часы. Проверьте, что на телефоне установлено приложение Часы.");
+        }
+        return true;
     }
     private void refreshConversationTimeout(){handler.removeCallbacks(conversationTimeout);handler.postDelayed(conversationTimeout,30000);}
     private boolean hasWakeWord(String phrase){return findWakeWordEnd(phrase==null?"":phrase.toLowerCase(new Locale("ru","RU")).replace("ё","е"))>=0;}
