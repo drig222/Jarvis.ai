@@ -167,8 +167,25 @@ const server = http.createServer(async (req,res) => {
         'Формат: ' + (valid ? 'номер соответствует плану нумерации' : possible ? 'возможен, но не подтверждён' : 'номер выглядит некорректным'),
         'Тип: ' + (typeNames[phone.getType()] || 'не удалось определить')
       ];
-      lines.push('Оператор и точный регион по одному номеру надёжно не подтверждаются. Имя владельца, адреса, дата рождения и личные аккаунты не определяются.');
-      return send(res,200,{answer:lines.join('\n'),source:'phone-metadata',valid,possible,country});
+      lines.push('Оператор и точный регион по одному номеру надёжно не подтверждаются.');
+      lines.push('Публичные упоминания номера:');
+      let publicMatches = [];
+      try {
+        const query = '"' + phone.formatInternational() + '" (компания OR организация OR объявление OR мошенничество OR спам OR отзывы)';
+        const found = await searchWeb(query);
+        const sensitive = /паспорт|снилс|инн|дата рождения|адрес проживания|домашний адрес|утечк|база данных граждан/i;
+        publicMatches = found.filter(x => !sensitive.test((x.title || '') + ' ' + (x.snippet || '')))
+          .filter(x => !/leak|dump|dox|слив|пробив|passport|snils/i.test((x.title || '') + ' ' + (x.url || '')))
+          .slice(0,6);
+      } catch (error) { console.error('Phone public search failed:', error.message); }
+      if (publicMatches.length) {
+        lines.push('Найденные открытые страницы (это совпадения в поиске, а не подтверждение владельца):');
+        publicMatches.forEach((item, i) => lines.push((i+1) + '. ' + item.title + ' — ' + item.url + (item.snippet ? '\\n' + item.snippet : '')));
+      } else {
+        lines.push('Надёжных публичных упоминаний номера не найдено. Это не означает, что у номера нет владельца или жалоб.');
+      }
+      lines.push('Сведения о частном лице, паспортные данные, СНИЛС, ИНН, дата рождения, адреса и закрытые аккаунты не собираются. Проверяйте каждое совпадение по первоисточнику.');
+      return send(res,200,{answer:lines.join('\\n'),source:'phone-public-report',valid,possible,country,results:publicMatches.map(({title,url,site})=>({title,url,site}))});
     }
     const asksWeather = /(погод|температур|дожд|снег|ветер|прогноз)/i.test(normalized);
     const asksTime = /(?:котор(?:ый|ое)\s+(?:сейчас\s+)?час|сколько\s+(?:(?:сейчас|щас)\s+)?врем(?:я|ени)|актуальн\w*\s+врем\w*|текущ\w*\s+врем\w*|врем\w*\s+(?:сейчас|щас|там)|час(?:ы)?\s+сейчас|сейчас\s+время|\bврем\w*\b)/i.test(normalized);
