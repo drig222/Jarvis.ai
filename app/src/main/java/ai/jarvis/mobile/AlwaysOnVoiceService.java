@@ -80,6 +80,16 @@ public class AlwaysOnVoiceService extends Service {
             handler.postDelayed(this::startRecognition,900);
         }
     };
+    // Some vendor recognizers occasionally never call onReadyForSpeech().
+    // A separate startup watchdog prevents the always-on service from staying silent forever.
+    private final Runnable recognitionStartupWatchdog=()->{
+        if(running&&!speaking&&recognizer!=null&&!phraseHandled){
+            Log.w(TAG,"Recognition startup watchdog: recognizer did not become ready");
+            try{recognizer.cancel();recognizer.destroy();}catch(Exception ignored){}
+            recognizer=null;
+            handler.postDelayed(this::startRecognition,350);
+        }
+    };
     @Override public void onCreate(){
         super.onCreate();
         // Promote the microphone service before initializing external Android TTS providers.
@@ -207,6 +217,7 @@ public class AlwaysOnVoiceService extends Service {
         if(!running||speaking)return;
         handler.removeCallbacks(recognitionWatchdog);
         handler.removeCallbacks(recognitionResultWatchdog);
+        handler.removeCallbacks(recognitionStartupWatchdog);
         lastPartialTranscript="";
         phraseHandled=false;
         try{
@@ -215,11 +226,13 @@ public class AlwaysOnVoiceService extends Service {
             recognizer=SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle p){
+                    handler.removeCallbacks(recognitionStartupWatchdog);
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.postDelayed(recognitionWatchdog,60000);
                     // Keep listening status quiet.
                 }
                 public void onBeginningOfSpeech(){
+                    handler.removeCallbacks(recognitionStartupWatchdog);
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.postDelayed(recognitionWatchdog,60000);
                     // No transient listening status.
@@ -227,12 +240,14 @@ public class AlwaysOnVoiceService extends Service {
                 public void onRmsChanged(float r){}
                 public void onBufferReceived(byte[] b){}
                 public void onEndOfSpeech(){
+                    handler.removeCallbacks(recognitionStartupWatchdog);
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
                     handler.postDelayed(recognitionResultWatchdog,4500);
                     // Wait without flashing status messages.
                 }
                 public void onError(int e){
+                    handler.removeCallbacks(recognitionStartupWatchdog);
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
                     Log.w(TAG,"SpeechRecognizer error="+e);
@@ -270,6 +285,7 @@ public class AlwaysOnVoiceService extends Service {
                     }
                 }
                 public void onResults(Bundle b){
+                    handler.removeCallbacks(recognitionStartupWatchdog);
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
                     if(phraseHandled)return;
@@ -323,6 +339,8 @@ public class AlwaysOnVoiceService extends Service {
             int systemVolume=audio.getStreamVolume(AudioManager.STREAM_SYSTEM);
             if(systemVolume>0)audio.setStreamVolume(AudioManager.STREAM_SYSTEM,0,0);
             recognizer.startListening(i);
+            handler.removeCallbacks(recognitionStartupWatchdog);
+            handler.postDelayed(recognitionStartupWatchdog,15000);
             if(systemVolume>0)handler.postDelayed(()->{
                 try{audio.setStreamVolume(AudioManager.STREAM_SYSTEM,systemVolume,0);}catch(Exception ignored){}
             },900);
@@ -663,8 +681,7 @@ public class AlwaysOnVoiceService extends Service {
         return q.matches(".*(сколько.*врем\\p{L}*|котор.*час|сейчас.*врем\\p{L}*|врем\\p{L}*|скажи.*час|текуще.*врем\\p{L}*|час.*в).*");
     }
     private void askServer(String question){
-        // Live time questions must always reach the server's live-time endpoint,
-        // even when offline mode is enabled. Never let the language model guess the time.
+        // Offline answers are local and must never wait for network access.
         if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&!isLiveInfoRequest(question)&&!isWebSearchRequest(question)){
             String result=offlineVoiceAnswer(question);
             synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
@@ -672,29 +689,50 @@ public class AlwaysOnVoiceService extends Service {
             return;
         }
         String answer;
+        HttpURLConnection c=null;
         try{
             URL url=new URL("https://jarvis-ai-2xrb.onrender.com/api/chat");
-            HttpURLConnection c=(HttpURLConnection)url.openConnection();
-            c.setRequestMethod("POST");c.setConnectTimeout(10000);c.setReadTimeout(60000);c.setDoOutput(true);
+            c=(HttpURLConnection)url.openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(8000);
+            // Bound server wait: a sleeping/cold backend must not leave the voice loop stuck.
+            c.setReadTimeout(25000);
+            c.setDoOutput(true);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
-            JSONObject body=new JSONObject();body.put("message",question);body.put("history",new JSONArray(chatHistory.toString()));body.put("research",false);body.put("voice",true);
+            JSONObject body=new JSONObject();
+            body.put("message",question);
+            synchronized(chatHistory){body.put("history",new JSONArray(chatHistory.toString()));}
+            body.put("research",false);
+            body.put("voice",true);
             try(OutputStream os=c.getOutputStream()){os.write(body.toString().getBytes(StandardCharsets.UTF_8));}
             int status=c.getResponseCode();
-            InputStream in=status>=200&&status<300?c.getInputStream():c.getErrorStream();
-            ByteArrayOutputStream buffer=new ByteArrayOutputStream();byte[] chunk=new byte[8192];int count;while((count=in.read(chunk))!=-1)buffer.write(chunk,0,count);String raw=buffer.toString("UTF-8");
+            InputStream stream=status>=200&&status<300?c.getInputStream():c.getErrorStream();
+            if(stream==null)throw new IOException("Empty server response (HTTP "+status+")");
+            String raw;
+            try(InputStream in=stream;ByteArrayOutputStream buffer=new ByteArrayOutputStream()){
+                byte[] chunk=new byte[8192];int count;
+                while((count=in.read(chunk))!=-1)buffer.write(chunk,0,count);
+                raw=buffer.toString("UTF-8");
+            }
             if(!raw.isEmpty()&&raw.trim().startsWith("{")){
                 JSONObject json=new JSONObject(raw);
                 answer=json.optString("answer",json.optString("error","Не удалось получить ответ."));
-            } else if(raw.contains("data:")){
+            }else if(raw.contains("data:")){
                 StringBuilder out=new StringBuilder();
-                for(String line:raw.split("\\r?\\n")) if(line.startsWith("data:")){
+                for(String line:raw.split("\\r?\\n"))if(line.startsWith("data:")){
                     String d=line.substring(5).trim();if("[DONE]".equals(d))continue;
                     try{JSONObject j=new JSONObject(d);String piece=j.optJSONObject("choices")!=null?j.getJSONArray("choices").getJSONObject(0).optJSONObject("delta").optString("content",""):"";out.append(piece);}catch(Exception ignored){}
                 }
                 answer=out.length()>0?out.toString():raw.trim();
-            } else answer=raw.trim().isEmpty()?"Сервис не вернул ответ.":raw.trim();
-            c.disconnect();
-        }catch(Exception e){Log.e(TAG,"API request failed",e);answer="Не удалось связаться с сервером. Проверьте интернет."; }
+            }else answer=raw.trim().isEmpty()?"Сервис не вернул ответ.":raw.trim();
+        }catch(Exception e){
+            Log.e(TAG,"API request failed",e);
+            answer=(e instanceof java.net.SocketTimeoutException)
+                ?"Сервер долго не отвечает. Попробуйте ещё раз или включите автономный режим."
+                :"Не удалось связаться с сервером. Проверьте интернет или включите автономный режим.";
+        }finally{
+            if(c!=null)c.disconnect();
+        }
         final String result=answer;
         synchronized(chatHistory){
             try{
@@ -722,7 +760,7 @@ public class AlwaysOnVoiceService extends Service {
     private void speakNow(String text){
         speaking=true;
         handler.removeCallbacks(ttsSpeakWatchdog);
-        handler.postDelayed(ttsSpeakWatchdog,45000);
+        handler.postDelayed(ttsSpeakWatchdog,90000);
         notifyStatus("Отвечаю голосом…");
         tts.setSpeechRate(1.0f);
         Bundle params=new Bundle();
@@ -737,7 +775,7 @@ public class AlwaysOnVoiceService extends Service {
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,200);}
     @Override public void onDestroy(){
         running=false;
-        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacks(recognitionResultWatchdog);handler.removeCallbacks(conversationTimeout);handler.removeCallbacks(ttsInitTimeout);handler.removeCallbacks(ttsSpeakWatchdog);handler.removeCallbacksAndMessages(null);
+        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacks(recognitionResultWatchdog);handler.removeCallbacks(recognitionStartupWatchdog);handler.removeCallbacks(conversationTimeout);handler.removeCallbacks(ttsInitTimeout);handler.removeCallbacks(ttsSpeakWatchdog);handler.removeCallbacksAndMessages(null);
         if(recognizer!=null){recognizer.cancel();recognizer.destroy();recognizer=null;}
         if(tts!=null){tts.stop();tts.shutdown();tts=null;}
         if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();
