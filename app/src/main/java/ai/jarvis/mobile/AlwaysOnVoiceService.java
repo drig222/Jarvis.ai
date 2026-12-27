@@ -237,12 +237,16 @@ public class AlwaysOnVoiceService extends Service {
                     handler.removeCallbacks(recognitionResultWatchdog);
                     Log.w(TAG,"SpeechRecognizer error="+e);
                     if(!phraseHandled&&!lastPartialTranscript.trim().isEmpty()){
-                        phraseHandled=true;
                         String partial=lastPartialTranscript.trim();
-                        Log.i(TAG,"Using partial recognition after error "+e+": "+partial);
-                        notifyStatus("Распознал фразу: "+partial+". Отправляю запрос…");
-                        handlePhrase(partial);
-                        return;
+                        // A partial result may be cut off. Before activation, only accept it
+                        // when it clearly contains the wake word; otherwise keep waiting.
+                        if(awaitingCommand||hasWakeWord(partial)){
+                            phraseHandled=true;
+                            Log.i(TAG,"Using partial recognition after error "+e+": "+partial);
+                            notifyStatus("Распознал фразу: "+partial+". Отправляю запрос…");
+                            handlePhrase(partial);
+                            return;
+                        }
                     }
                     long retryDelay;
                     if(e==SpeechRecognizer.ERROR_CLIENT){
@@ -270,27 +274,12 @@ public class AlwaysOnVoiceService extends Service {
                     handler.removeCallbacks(recognitionResultWatchdog);
                     if(phraseHandled)return;
                     ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    String chosen=(a!=null&&!a.isEmpty())?a.get(0):lastPartialTranscript;
-                    // Keep the most complete transcript: providers sometimes return a short
-                    // high-confidence fragment that drops the beginning of the spoken sentence.
-                    if(a!=null)for(String candidate:a){
-                        if(candidate!=null&&candidate.trim().length()>chosen.trim().length())chosen=candidate;
-                    }
-                    if(lastPartialTranscript!=null&&lastPartialTranscript.trim().length()>chosen.trim().length())
-                        chosen=lastPartialTranscript.trim();
-                    // Use confidence only to break ties between equally complete hypotheses.
-                    float[] confidence=b.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
-                    if(a!=null&&confidence!=null&&confidence.length==a.size()){
-                        int best=-1;
-                        for(int n=0;n<a.size();n++){
-                            String candidate=a.get(n);
-                            if(candidate!=null&&candidate.trim().length()==chosen.trim().length()
-                                &&(best<0||confidence[n]>confidence[best]))best=n;
-                        }
-                        if(best>=0)chosen=a.get(best);
-                    }
-                    // During wake-word activation, never lose the candidate containing the wake word.
-                    if(a!=null)for(String candidate:a){if(hasWakeWord(candidate)){chosen=candidate;break;}}
+                    String chosen=selectBestTranscript(a,b.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES));
+                    // A final result is normally more reliable than a partial hypothesis.
+                    // Keep the partial only when it is the sole candidate with the wake word.
+                    if(lastPartialTranscript!=null&&!lastPartialTranscript.trim().isEmpty()
+                        &&!awaitingCommand&&hasWakeWord(lastPartialTranscript)
+                        &&(chosen==null||!hasWakeWord(chosen)))chosen=lastPartialTranscript.trim();
                     if(chosen!=null&&!chosen.trim().isEmpty()){
                         phraseHandled=true;
                         Log.i(TAG,"Recognized: "+chosen);
@@ -304,8 +293,8 @@ public class AlwaysOnVoiceService extends Service {
                 public void onPartialResults(Bundle b){
                     ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(a!=null&&!a.isEmpty()){
-                        lastPartialTranscript=a.get(0);
-                        for(String candidate:a)if(candidate!=null&&candidate.trim().length()>lastPartialTranscript.trim().length())lastPartialTranscript=candidate;
+                        String partialChoice=selectBestTranscript(a,null);
+                        if(partialChoice!=null&&!partialChoice.trim().isEmpty())lastPartialTranscript=partialChoice;
                         Log.d(TAG,"Partial recognition: "+lastPartialTranscript);
                     }
                 }
@@ -318,10 +307,16 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false));
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
-            ArrayList<String> speechHints=new ArrayList<>(Arrays.asList("Джарвис","Джарвес","пожалуйста","объясни","расскажи","найди","открой","позвони","включи","выключи","сколько","почему","как работает","помоги","повтори","остановись"));
+            ArrayList<String> speechHints=new ArrayList<>(Arrays.asList(
+                "Джарвис","Джарвес","Джервис","Жарвис","Jarvis","Джарвиз",
+                "пожалуйста","объясни","расскажи","найди","поищи","открой","закрой",
+                "позвони","набери","включи","выключи","остановись","отмена",
+                "сколько","почему","зачем","как работает","помоги","повтори",
+                "переведи","посчитай","реши задачу","напомни","который час",
+                "следующий вопрос","да","нет","первый","второй","третий"));
             i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1800);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1200);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,2300);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
@@ -332,6 +327,24 @@ public class AlwaysOnVoiceService extends Service {
                 try{audio.setStreamVolume(AudioManager.STREAM_SYSTEM,systemVolume,0);}catch(Exception ignored){}
             },900);
         }catch(Exception e){Log.e(TAG,"recognition start failed",e);handler.postDelayed(this::startRecognition,900);}
+    }
+    private String selectBestTranscript(ArrayList<String> candidates,float[] confidence){
+        if(candidates==null||candidates.isEmpty())return lastPartialTranscript;
+        int bestIndex=-1;
+        double bestScore=-Double.MAX_VALUE;
+        for(int n=0;n<candidates.size();n++){
+            String candidate=candidates.get(n);
+            if(candidate==null||candidate.trim().isEmpty())continue;
+            String clean=candidate.trim();
+            double score=Math.min(clean.length(),120)*0.012
+                +Math.min(clean.split("\\s+").length,20)*0.035;
+            if(confidence!=null&&confidence.length==candidates.size()&&confidence[n]>=0)
+                score+=confidence[n]*1.8;
+            if(!awaitingCommand&&hasWakeWord(clean))score+=4.0;
+            if(awaitingCommand&&hasWakeWord(clean))score+=0.15;
+            if(score>bestScore){bestScore=score;bestIndex=n;}
+        }
+        return bestIndex>=0?candidates.get(bestIndex).trim():lastPartialTranscript;
     }
     private void handlePhrase(String phrase){
         String command=phrase==null?"":phrase.trim();
