@@ -460,41 +460,68 @@ public class AlwaysOnVoiceService extends Service {
     private boolean handleAppOpenCommand(String command){
         String q=command==null?"":command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
         q=q.replaceFirst("^(?:джарвис|джарвес|джервис|жарвис|jarvis)[, ]+","");
-        if(!q.matches("^(открой|запусти|включи|открыть|запустить)\\s+.*"))return false;
-        String target=q.replaceFirst("^(открой|запусти|включи|открыть|запустить)\\s+","").replaceAll("[.!?,]+$","").trim();
-        // Speech recognition often inserts "мне" or "приложение" before the app name.
-        target=target.replaceFirst("^мне\\s+","").replaceFirst("^(?:приложение|апп)\\s+","").replaceFirst("^мне\\s+","").trim();
+        boolean hasVerb=q.matches("^(открой|запусти|включи|открыть|запустить)\\s+.*");
+        String target=hasVerb?q.replaceFirst("^(открой|запусти|включи|открыть|запустить)\\s+",""):q;
+        target=target.replaceFirst("^мне\\s+","").replaceFirst("^(?:приложение|апп)\\s+","").replaceFirst("^мне\\s+","")
+            .replaceAll("[.!?,]+$","").replaceAll("\\s+"," ").trim();
+        String normalized=target.replaceAll("[^\\p{L}\\p{N}]","");
+        boolean tikTok=normalized.matches("(тик ?ток|тикток|tiktok|tiktoklite|тик-ток|тиктокк)");
+        // Accept the app name by itself as a direct launch command too.
+        if(!hasVerb&&!tikTok)return false;
         String packageName=null,label=null;
-        if(target.matches("тик ?ток|тикток|тик ток|tiktok|tik ?tok|тиктокк")){packageName="com.zhiliaoapp.musically";label="TikTok";}
-        else if(target.matches("ютуб|youtube|ю туб")){packageName="com.google.android.youtube";label="YouTube";}
-        else if(target.matches("телеграм|telegram")){packageName="org.telegram.messenger";label="Telegram";}
-        else if(target.matches("ватсап|whatsapp|вотсап")){packageName="com.whatsapp";label="WhatsApp";}
-        else if(target.matches("инстаграм|instagram")){packageName="com.instagram.android";label="Instagram";}
+        if(tikTok){packageName="com.zhiliaoapp.musically";label="TikTok";}
+        else if(normalized.matches("ютуб|youtube|ютуб")){packageName="com.google.android.youtube";label="YouTube";}
+        else if(normalized.matches("телеграм|telegram")){packageName="org.telegram.messenger";label="Telegram";}
+        else if(normalized.matches("ватсап|whatsapp|вотсап")){packageName="com.whatsapp";label="WhatsApp";}
+        else if(normalized.matches("инстаграм|instagram")){packageName="com.instagram.android";label="Instagram";}
         try{
             android.content.pm.PackageManager pm=getPackageManager();
-            Intent launch=packageName==null?null:pm.getLaunchIntentForPackage(packageName);
-            // If the well-known package name differs by region/build, locate the
-            // installed app by its visible label or package name.
+            Intent launch=null;
+            // Package names vary between TikTok regional and Lite builds. Try known
+            // variants, then inspect launcher activities and their visible labels.
+            if(tikTok){
+                String[] candidates={"com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go"};
+                for(String candidate:candidates){
+                    launch=pm.getLaunchIntentForPackage(candidate);
+                    if(launch!=null){packageName=candidate;break;}
+                }
+            }else if(packageName!=null)launch=pm.getLaunchIntentForPackage(packageName);
             if(launch==null){
-                String wanted=target.replaceAll("[^\\p{L}\\p{N}]","");
-                for(android.content.pm.ApplicationInfo app:pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)){
-                    Intent candidateIntent=pm.getLaunchIntentForPackage(app.packageName);
-                    if(candidateIntent==null)continue;
-                    String appLabel=pm.getApplicationLabel(app).toString().toLowerCase(new Locale("ru","RU")).replace("ё","е").replaceAll("[^\\p{L}\\p{N}]","");
-                    String pkg=app.packageName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
-                    boolean match=appLabel.equals(wanted)||appLabel.contains(wanted)||wanted.contains(appLabel);
-                    if(target.matches("тик ?ток|тикток|тик ток|tiktok|тиктокк")&&(appLabel.contains("tiktok")||pkg.contains("musically")||pkg.contains("tiktok")))match=true;
-                    if(match){packageName=app.packageName;label=pm.getApplicationLabel(app).toString();launch=candidateIntent;break;}
+                android.content.Intent launcherQuery=new android.content.Intent(Intent.ACTION_MAIN);
+                launcherQuery.addCategory(Intent.CATEGORY_LAUNCHER);
+                List<android.content.pm.ResolveInfo> activities=pm.queryIntentActivities(launcherQuery,0);
+                for(android.content.pm.ResolveInfo info:activities){
+                    if(info.activityInfo==null)continue;
+                    String pkg=info.activityInfo.packageName;
+                    String appLabel=String.valueOf(info.loadLabel(pm)).toLowerCase(new Locale("ru","RU")).replace("ё","е");
+                    String compactLabel=appLabel.replaceAll("[^\\p{L}\\p{N}]","");
+                    String compactPkg=pkg.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
+                    boolean match;
+                    if(tikTok){
+                        match=compactLabel.contains("tiktok")||compactLabel.contains("тикток")
+                            ||compactPkg.contains("musically")||compactPkg.contains("tiktok")
+                            ||compactPkg.contains("ssandroidugctrill");
+                    }else{
+                        match=compactLabel.equals(normalized)||compactLabel.contains(normalized);
+                    }
+                    if(match){
+                        packageName=pkg;
+                        label=info.loadLabel(pm).toString();
+                        launch=new Intent(Intent.ACTION_MAIN);
+                        launch.addCategory(Intent.CATEGORY_LAUNCHER);
+                        launch.setClassName(pkg,info.activityInfo.name);
+                        break;
+                    }
                 }
             }
             if(launch==null){
-                say((label==null?"Не нашёл установленное приложение «"+target+"».":label+" не установлено на этом телефоне.")+" Сэр, проверьте название приложения.");
+                say("Не нашёл установленное приложение «"+(tikTok?"TikTok":target)+"». Проверьте, что оно установлено и отображается в меню приложений, сэр.");
                 return true;
             }
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(launch);
-            say("Открываю "+(label==null?target:label)+", сэр.");
-        }catch(Exception e){Log.e(TAG,"Cannot open app "+packageName,e);say("Не получилось открыть "+(label==null?target:label)+", сэр.");}
+            say("Открываю "+(label==null?(tikTok?"TikTok":target):label)+", сэр.");
+        }catch(Exception e){Log.e(TAG,"Cannot open app "+packageName,e);say("Не получилось открыть "+(label==null?(tikTok?"TikTok":target):label)+", сэр.");}
         return true;
     }
     private static class PhoneMatch {
