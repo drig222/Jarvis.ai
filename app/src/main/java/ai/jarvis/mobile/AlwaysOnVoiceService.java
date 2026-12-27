@@ -313,7 +313,7 @@ public class AlwaysOnVoiceService extends Service {
                 "позвони","набери","включи","выключи","остановись","отмена",
                 "сколько","почему","зачем","как работает","помоги","повтори",
                 "переведи","посчитай","реши задачу","напомни","который час",
-                "следующий вопрос","проверь номер","проверить номер","номер телефона","да","нет","первый","второй","третий"));
+                "следующий вопрос","найди человека","найти человека","найди по номеру","проверь номер","проверить номер","номер телефона","да","нет","первый","второй","третий"));
             i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,2300);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
@@ -462,10 +462,13 @@ public class AlwaysOnVoiceService extends Service {
     }
     private boolean handlePhoneCheckCommand(String command){
         String lower=command==null?"":command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
-        if(!lower.matches("^(проверь|проверить|пробей|пробить|узнай|узнать)\\s+(этот\\s+)?(номер|телефон)(.*)$")
-                && !lower.matches("^(что за|информация о)\\s+(номер|телефон)(.*)$")) return false;
+        boolean findPerson=lower.matches("^(найди|найти|поищи|поиск)\\s+(человека|человека по номеру|по номеру)(.*)$")
+                || lower.matches("^(найди|найти|поищи)\\s+по\\s+номеру(.*)$");
+        boolean phoneCheck=lower.matches("^(проверь|проверить|пробей|пробить|узнай|узнать)\\s+(этот\\s+)?(номер|телефон)(.*)$")
+                || lower.matches("^(что за|информация о)\\s+(номер|телефон)(.*)$");
+        if(!findPerson&&!phoneCheck)return false;
         String digits=command.replaceAll("\\D","");
-        if(digits.length()<7){say("Назовите номер полностью, сэр.");return true;}
+        if(digits.length()<7){say("Назовите номер телефона полностью, сэр.");return true;}
         if(digits.length()>15){say("В номере слишком много цифр. Проверьте его и повторите.");return true;}
         try{
             String deepLink="https://t.me/cyberf6623wbot?text="+java.net.URLEncoder.encode(digits,"UTF-8");
