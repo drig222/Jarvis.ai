@@ -89,12 +89,12 @@ const send = (res, status, data, type='application/json; charset=utf-8') => {
 function extractCity(message) {
   let city = String(message || '')
     .toLocaleLowerCase('ru-RU').replace(/ё/g,'е')
-    .replace(/^(?:а\\s+)?(?:скажи\\s+)?/i, '')
-    .replace(/\\b(?:котор(?:ый|ое)\\s+час|сколько\\s+(?:(?:сейчас|щас)\\s+)?врем(?:я|ени)|врем(?:я|ени)\\s+(?:сейчас|щас)|котор(?:ое|ый)\\s+сейчас\\s+время|час(?:ы)?\\s+сейчас|сейчас\\s+время)\\b/ig, ' ')
-    .replace(/\\b(?:какая|какая сейчас|какая там|что за)\\s+/ig, ' ')
-    .replace(/\\b(?:погод[ауые]?|температур[ауые]?|дожд[ья]?|снег|ветер|прогноз|сколько градусов)\\b/ig, ' ')
-    .replace(/\\b(?:в|во|для|по|там|сейчас|щас|сегодня|завтра|мне|городе|городу|город)\\b/ig, ' ')
-    .replace(/[?!.:,;]/g, ' ').replace(/\\s+/g, ' ').trim();
+    .replace(/^(?:а\s+)?(?:скажи\s+)?/i, '')
+    .replace(/\b(?:котор(?:ый|ое)\s+час|сколько\s+(?:(?:сейчас|щас)\s+)?врем(?:я|ени)|врем(?:я|ени)\s+(?:сейчас|щас)|котор(?:ое|ый)\s+сейчас\s+время|час(?:ы)?\s+сейчас|сейчас\s+время)\b/ig, ' ')
+    .replace(/\b(?:какая|какая сейчас|какая там|что за)\s+/ig, ' ')
+    .replace(/\b(?:погод[ауые]?|температур[ауые]?|дожд[ья]?|снег|ветер|прогноз|сколько градусов)\b/ig, ' ')
+    .replace(/\b(?:в|во|для|по|там|сейчас|щас|сегодня|завтра|мне|городе|городу|город)\b/ig, ' ')
+    .replace(/[?!.:,;]/g, ' ').replace(/\s+/g, ' ').trim();
   const aliases = {
     'арле':'Arles', 'арль':'Arles', 'арльс':'Arles',
     'орле':'Орёл', 'орел':'Орёл',
@@ -108,8 +108,8 @@ function extractCity(message) {
     'париже':'Paris', 'риме':'Rome', 'мадриде':'Madrid',
     'барселоне':'Barcelona', 'нью йорке':'New York'
   };
-  const key = city.replace(/^\\s+|\\s+$/g,'');
-  return aliases[key] || (key.length > 1 && key.length <= 80 ? key.replace(/\\b\\p{L}/gu, c=>c.toLocaleUpperCase('ru-RU')) : 'Amsterdam');
+  const key = city.replace(/^\s+|\s+$/g,'');
+  return aliases[key] || (key.length > 1 && key.length <= 80 ? key.replace(/\b\p{L}/gu, c=>c.toLocaleUpperCase('ru-RU')) : 'Amsterdam');
 }
 
 const server = http.createServer(async (req,res) => {
