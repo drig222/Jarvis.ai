@@ -47,7 +47,6 @@ const server = http.createServer(async (req,res) => {
     catch { return send(res,404,{error:'Файл index.html не найден.'}); }
   }
   if (req.method === 'POST' && url.pathname === '/api/chat') {
-    if (!key) return send(res,503,{error:'На сервере не задан OPENROUTER_API_KEY. Добавьте его в настройках Render.'});
     let body='';
     try { for await (const chunk of req) { body += chunk; if (body.length > 65536) throw new Error('Слишком большой запрос'); } }
     catch(e) { return send(res,400,{error:e.message}); }
@@ -58,7 +57,7 @@ const server = http.createServer(async (req,res) => {
 
     const normalized = message.toLocaleLowerCase('ru-RU');
     const asksWeather = /(погод|температур|дожд|снег|ветер|прогноз)/i.test(normalized);
-    const asksTime = /(котор(?:ый|ое)\s+час|сколько\s+(?:сейчас\s+)?времени|сколько\s+время|время\s+(?:сейчас|щас)|час(?:ы)?\s+сейчас|время\s+там)/i.test(normalized);
+    const asksTime = /(котор(?:ый|ое)\s+час|сколько\s+(?:(?:сейчас|щас)\s+)?времени|сколько\s+(?:(?:сейчас|щас)\s+)?время|актуальн\w*\s+врем\w*|текущ\w*\s+врем\w*|врем\w*\s+(?:сейчас|щас|там)|час(?:ы)?\s+сейчас|сейчас\s+время)/i.test(normalized);
 
     if (asksWeather || asksTime) {
       const city = extractCity(message);
@@ -84,6 +83,8 @@ const server = http.createServer(async (req,res) => {
         return send(res,502,{error:'Не удалось получить данные о времени или погоде. Проверьте подключение сервера и попробуйте ещё раз.'});
       }
     }
+
+    if (!key) return send(res,503,{error:'На сервере не задан OPENROUTER_API_KEY. Добавьте его в настройках Render.'});
 
     const messages=[{role:'system',content:prompt}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
