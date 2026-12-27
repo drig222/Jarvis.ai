@@ -42,7 +42,7 @@ public class AlwaysOnVoiceService extends Service {
         wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
         wakeLock.acquire();
         try{
-            TextToSpeech probe=new TextToSpeech(this);
+            TextToSpeech probe=new TextToSpeech(this,status->{});
             List<TextToSpeech.EngineInfo> installed=probe.getEngines();
             for(TextToSpeech.EngineInfo info:installed)if(info!=null&&info.name!=null)ttsEngineNames.add(info.name);
             probe.shutdown();
