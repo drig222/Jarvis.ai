@@ -281,14 +281,14 @@ function isLiveInfoRequest(text){return isTimeRequest(text)||/(?:погод|те
 function offlineTimeAnswer(text){const q=(text||'').toLocaleLowerCase('ru-RU').replace(/ё/g,'е');const city=q.replace(/^(?:джарвис[, ]*)?/,'').replace(/(?:сколько\s+(?:(?:сейчас|щас)\s+)?врем(?:я|ени)|котор(?:ый|ое)\s+(?:сейчас\s+)?час|сейчас\s+время|время)/g,' ').replace(/\b(?:в|во|городе|город|сейчас|щас|там|скажи|пожалуйста)\b/g,' ').replace(/[?!.:,;]/g,' ').replace(/\s+/g,' ').trim();const zones={'орле':'Europe/Moscow','орёл':'Europe/Moscow','орел':'Europe/Moscow','москве':'Europe/Moscow','париже':'Europe/Paris','амстердаме':'Europe/Amsterdam','лондоне':'Europe/London','берлине':'Europe/Berlin','риме':'Europe/Rome','мадриде':'Europe/Madrid','стамбуле':'Europe/Istanbul','нью йорке':'America/New_York','токио':'Asia/Tokyo','дубае':'Asia/Dubai'};const zone=zones[city];if(!zone)return 'Сэр, этого города пока нет в моём автономном справочнике часовых поясов. При подключении к интернету я определю его автоматически.';return 'В городе '+city+' сейчас '+new Intl.DateTimeFormat('ru-RU',{timeZone:zone,hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date())+'.'}
 function extractAppLaunchCommand(text){
  const q=(text||'').trim().replace(/[.!?]+$/,'');
- const m=/^(?:(?:джарвис)[, ]*)?(?:открой|запусти|запуск|открыть|включи)\\s+(.+?)$/iu.exec(q);
+ const m=/^(?:(?:джарвис)[, ]*)?(?:открой|запусти|запуск|открыть|включи)\s+(.+?)$/iu.exec(q);
  if(!m)return '';
- let name=m[1].trim().replace(/^(?:приложение|апп)\\s+/iu,'').trim();
+ let name=m[1].trim().replace(/^(?:приложение|апп)\s+/iu,'').trim();
  if(/^(?:мне|пожалуйста|приложение)$/iu.test(name))return '';
  return name;
 }
 function handleNativeCommand(text){
- const alarmRequest=/^(?:(?:джарвис)[, ]*)?(?:поставь|установи|создай|заведи)\\s+(?:мне\\s+)?будильник\\s+(?:на|в)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(?:час(?:ов|а)?\\s*)?(утра|дня|вечера|ночи)?[.! ]*$/iu.exec(text.trim());
+ const alarmRequest=/^(?:(?:джарвис)[, ]*)?(?:поставь|установи|создай|заведи)\s+(?:мне\s+)?будильник\s+(?:на|в)\s+(\d{1,2})(?::(\d{2}))?\s*(?:час(?:ов|а)?\s*)?(утра|дня|вечера|ночи)?[.! ]*$/iu.exec(text.trim());
  if(alarmRequest&&window.JarvisNative&&typeof window.JarvisNative.setAlarm==='function'){
    let hour=Number(alarmRequest[1]),minute=Number(alarmRequest[2]||0),period=(alarmRequest[3]||'').toLocaleLowerCase('ru');
    if(hour>23||minute>59||(period&&hour>12)||(period&&hour===0)){
@@ -304,7 +304,7 @@ function handleNativeCommand(text){
    if(ok)speak(confirmation);
    return true;
  }
- const callMatch=/^(?:(?:джарвис)[, ]*)?(?:позвони|набери|вызови)\\s+(.+?)$/iu.exec(text.trim());
+ const callMatch=/^(?:(?:джарвис)[, ]*)?(?:позвони|набери|вызови)\s+(.+?)$/iu.exec(text.trim());
  if(callMatch&&window.JarvisNative&&typeof window.JarvisNative.callContact==='function'){
    const contactName=callMatch[1].trim().replace(/[.!?]+$/,'');
    add(text,'user');add('Ищу контакт «'+contactName+'». Если Android запросит разрешения, разрешите доступ к контактам и телефону.','assistant');
