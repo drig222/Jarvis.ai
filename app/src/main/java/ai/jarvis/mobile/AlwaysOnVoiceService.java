@@ -222,7 +222,7 @@ public class AlwaysOnVoiceService extends Service {
         phraseHandled=false;
         try{
             if(recognizer!=null){recognizer.destroy();recognizer=null;}
-            if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,1800);return;}
+            if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable on this device");publishVoiceStatus(false,"На телефоне не найден сервис распознавания речи. Установите или включите приложение Google и его службу распознавания речи, затем повторите запуск.");stopSelf();return;}
             boolean offlineMode=getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false);
             if(Build.VERSION.SDK_INT>=31&&offlineMode&&SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
                 recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
