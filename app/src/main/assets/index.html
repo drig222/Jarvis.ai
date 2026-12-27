@@ -43,7 +43,7 @@ footer{text-align:center;color:#607b90;font-size:10px;letter-spacing:1px;padding
 <label class="field">Манера речи<select id="voiceStyle"><option value="natural">Естественная</option><option value="calm">Спокойная</option><option value="confident">Уверенная</option><option value="soft">Мягкая</option></select></label>
 <label class="field"><span class="range-line"><span>Скорость речи</span><output id="rateValue">1.0×</output></span><input id="rate" type="range" min="0.8" max="1.2" step="0.05" value="1"></label>
 <label class="field"><span class="range-line"><span>Высота голоса</span><output id="pitchValue">1.0</output></span><input id="pitch" type="range" min="0.8" max="1.2" step="0.05" value="1"></label>
-</div><div class="voice-actions"><button class="small-btn" id="testVoice" type="button">▶ Проверить голос</button></div></div>
+</div><div class="voice-actions"><button class="small-btn" id="testVoice" type="button">▶ Проверить голос</button><button class="small-btn" id="backgroundVoice" type="button">🎙 Запустить фоновый режим</button><span id="backgroundVoiceStatus" class="attach-note">Скажите «Джарвис» после запуска. Работает при заблокированном экране, пока телефон включён.</span></div></div>
 </section>
 <footer>J.A.R.V.I.S. · PERSONAL AI ASSISTANT · SECURE CONNECTION</footer>
 </main>
@@ -262,6 +262,16 @@ $('voiceSelect').addEventListener('change',e=>selectedVoice=e.target.value);
 $('rate').addEventListener('input',e=>$('rateValue').textContent=Number(e.target.value).toFixed(2)+'×');
 $('pitch').addEventListener('input',e=>$('pitchValue').textContent=Number(e.target.value).toFixed(2));
 $('testVoice').addEventListener('click',()=>speak('Здравствуйте, сэр. Я Джарвис. Система готова к работе.'));
+$('backgroundVoice').addEventListener('click',()=>{
+ if(!window.JarvisNative){$('backgroundVoiceStatus').textContent='Фоновый режим доступен в установленном Android-приложении, не в браузере.';return}
+ const active=$('backgroundVoice').dataset.active==='yes';
+ if(active)window.JarvisNative.stopAlwaysOn();else window.JarvisNative.startAlwaysOn();
+});
+window.jarvisBackgroundVoiceChanged=(active,message)=>{
+ $('backgroundVoice').dataset.active=active?'yes':'no';
+ $('backgroundVoice').textContent=active?'■ Остановить фоновый режим':'🎙 Запустить фоновый режим';
+ $('backgroundVoiceStatus').textContent=message||(active?'Фоновое прослушивание включено. Скажите «Джарвис» и команду.':'Фоновое прослушивание выключено.');
+};
 $('newChat').addEventListener('click',startNewChat);$('deleteAllChats').addEventListener('click',()=>{if(busy){setHint('Дождитесь завершения ответа, сэр.');return}const deleteButton=$('deleteAllChats');if(deleteButton.dataset.armed!=='yes'){deleteButton.dataset.armed='yes';deleteButton.textContent='Точно удалить?';setTimeout(()=>{deleteButton.dataset.armed='';deleteButton.textContent='Удалить всё'},3000);return}deleteButton.dataset.armed='';deleteButton.textContent='Удалить всё';conversations=[];history=[];const fresh=makeChat();conversations=[fresh];activeChatId=fresh.id;try{localStorage.removeItem(CHAT_STORE_KEY)}catch{}chat.innerHTML='';add('Все сохранённые диалоги удалены. Начинаем с чистого листа, сэр.','assistant');renderChatList();setHint('История диалогов полностью очищена.')});renderChatList();openChat(activeChatId);$('clear').addEventListener('click',()=>{history=[];chat.innerHTML='';const item=conversations.find(x=>x.id===activeChatId);if(item)item.messages=[];add('История диалога очищена. Готов к работе, сэр.','assistant')});
 window.addEventListener('pagehide',()=>{if(recognition)try{recognition.stop()}catch{};if('speechSynthesis'in window)speechSynthesis.cancel()});
 if(workMode==='online')fetch(API_BASE+'/api/health').then(r=>r.json()).then(d=>{if(!d.apiKeyConfigured){setStatus('СИСТЕМА ОГРАНИЧЕНА','error');setHint('Онлайн-модель недоступна. Можно переключиться в офлайн-режим.')}else setStatus('СИСТЕМА ГОТОВА')}).catch(()=>{setStatus('НЕТ СВЯЗИ','error');setHint('Нет подключения к серверу. Переключитесь в офлайн-режим.')});
