@@ -85,7 +85,12 @@ async function sendMessage(text){
   if(workMode==='offline'){answer=offlineAnswer(text);add(answer,'assistant');speak(answer);history.push({role:'assistant',content:answer});return}
   const response=await fetch(API_BASE+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,history:history.slice(-7,-1)}),signal:AbortSignal.timeout(45000)});
   if(!response.ok){let data={};try{data=await response.json()}catch{}throw new Error(data.error||'Сервис временно недоступен')}
-  if(!response.body)throw new Error('Потоковый ответ недоступен. Обновите страницу.');
+  if(!response.body)throw new Error('Ответ сервера пуст. Обновите страницу.');
+  const contentType=response.headers.get('content-type')||'';
+  if(contentType.includes('application/json')){
+   const data=await response.json();answer=typeof data.answer==='string'?data.answer:(typeof data.error==='string'?data.error:'Сервер вернул пустой ответ.');
+   add(answer,'assistant');history.push({role:'assistant',content:answer});speak(answer);return;
+  }
   const el=document.createElement('div');el.className='msg bot';const who=document.createElement('div');who.className='who';who.textContent='J.A.R.V.I.S.';bodyEl=document.createElement('div');el.append(who,bodyEl);chat.append(el);
   const reader=response.body.getReader(),decoder=new TextDecoder();while(true){const {value,done}=await reader.read();if(done)break;answer+=decoder.decode(value,{stream:true});bodyEl.textContent=answer;chat.scrollTop=chat.scrollHeight}answer+=decoder.decode();bodyEl.textContent=answer.trim();if(!answer.trim())throw new Error('Не удалось получить ответ. Попробуйте ещё раз.');history.push({role:'assistant',content:answer.trim()});speak(answer.trim())
  }catch(error){const message=/Failed to fetch|NetworkError|Load failed|timeout/i.test(error.message)?'Нет связи с онлайн-сервисом. Переключитесь в режим «Офлайн», чтобы искать во встроенной базе.':error.message;if(bodyEl)bodyEl.textContent=message;else add(message,'assistant');setHint(message);setStatus('ОШИБКА СВЯЗИ','error')}
