@@ -190,12 +190,12 @@ public class AlwaysOnVoiceService extends Service {
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle p){
                     handler.removeCallbacks(recognitionWatchdog);
-                    handler.postDelayed(recognitionWatchdog,20000);
+                    handler.postDelayed(recognitionWatchdog,30000);
                     // Keep listening status quiet.
                 }
                 public void onBeginningOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
-                    handler.postDelayed(recognitionWatchdog,20000);
+                    handler.postDelayed(recognitionWatchdog,30000);
                     // No transient listening status.
                 }
                 public void onRmsChanged(float r){}
@@ -203,7 +203,7 @@ public class AlwaysOnVoiceService extends Service {
                 public void onEndOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
-                    handler.postDelayed(recognitionResultWatchdog,2400);
+                    handler.postDelayed(recognitionResultWatchdog,3500);
                     // Wait without flashing status messages.
                 }
                 public void onError(int e){
@@ -271,9 +271,9 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,false);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
-            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,750);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,400);
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1200);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,700);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
