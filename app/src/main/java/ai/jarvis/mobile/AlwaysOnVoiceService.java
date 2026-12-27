@@ -400,6 +400,7 @@ public class AlwaysOnVoiceService extends Service {
         }
         if(handleAppOpenCommand(command))return;
         if(handleCallCommand(command))return;
+        if(handlePhoneCheckCommand(command))return;
         final String text=command.trim();
         if(text.isEmpty()){restart();return;}
         notifyStatus("Распознано: "+text+". Отправляю запрос…");
@@ -459,6 +460,35 @@ public class AlwaysOnVoiceService extends Service {
         final String name,number;
         PhoneMatch(String name,String number){this.name=name;this.number=number;}
     }
+    private boolean handlePhoneCheckCommand(String command){
+        String lower=command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
+        if(!lower.matches("^(проверь|проверить|пробей|пробить|узнай|узнать)\\s+(этот\\s+)?(номер|телефон)(.*)$")
+                && !lower.matches("^(что за|информация о)\\s+(номер|телефон)(.*)$")) return false;
+        String digits=command.replaceAll("\\D","");
+        if(digits.length()<7){say("Назовите номер полностью, сэр.");return true;}
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
+            say("Чтобы сверить номер с вашей телефонной книгой, разрешите доступ к контактам.");return true;
+        }
+        String tail=digits.length()>10?digits.substring(digits.length()-10):digits;
+        android.database.Cursor cursor=null;
+        try{
+            cursor=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},
+                null,null,null);
+            if(cursor!=null) while(cursor.moveToNext()){
+                String name=cursor.getString(0),number=cursor.getString(1);
+                if(name==null||number==null)continue;
+                String stored=number.replaceAll("\\D","");
+                if(stored.equals(digits)||(stored.length()>=7&&stored.endsWith(tail))||(digits.length()>=7&&digits.endsWith(stored))){
+                    say("Номер найден в ваших контактах. Имя контакта: "+name+". Сохранённый номер: "+number+".");
+                    return true;
+                }
+            }
+        }catch(Exception e){Log.e(TAG,"phone contact lookup failed",e);}
+        finally{if(cursor!=null)cursor.close();}
+        return false;
+    }
+
     private boolean handleCallCommand(String command){
         String lower=command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
         if(!(lower.startsWith("позвони ")||lower.startsWith("набери ")||lower.startsWith("вызови ")||lower.startsWith("позвонить ")))return false;
