@@ -95,28 +95,38 @@ const server = http.createServer(async (req,res) => {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.25,max_tokens:2200}),
-        signal:AbortSignal.timeout(45000)
+        body:JSON.stringify({model,messages,temperature:0.25,max_tokens:1400,stream:true}),
+        signal:AbortSignal.timeout(40000)
       });
-      const data=await upstream.json().catch(()=>({}));
-      if (!upstream.ok) { console.error('AI provider request failed:', upstream.status, data?.error?.message || 'unknown error'); return send(res,502,{error:'Не удалось получить ответ. Система временно перегружена — попробуйте ещё раз, сэр.'}); }
-      const answer=data.choices?.[0]?.message?.content;
-      const textAnswer=typeof answer==='string'?answer:Array.isArray(answer)?answer.map(p=>p.text||'').join('\n'):'';
-      if (!textAnswer.trim()) {
-        const choice = data?.choices?.[0] || {};
-        const msg = choice?.message || {};
-        const details = {
-          finish_reason: choice?.finish_reason || null,
-          response_model: data?.model || model,
-          has_error: Boolean(data?.error),
-          error_message: typeof data?.error?.message === 'string' ? data.error.message.slice(0,240) : null,
-          message_fields: Object.keys(msg).filter(k => !['content','reasoning','reasoning_details'].includes(k)).slice(0,12),
-          usage: data?.usage ? {completion_tokens:data.usage.completion_tokens, prompt_tokens:data.usage.prompt_tokens} : null
-        };
-        console.error('OpenRouter returned no text:', JSON.stringify(details));
-        return send(res,502,{error:details.finish_reason === 'length' ? 'Ответ не удалось сформировать целиком. Попробуйте отправить вопрос ещё раз, сэр.' : 'Сейчас не удалось подготовить ответ. Попробуйте ещё раз через несколько секунд, сэр.'});
+      if (!upstream.ok) {
+        const data=await upstream.json().catch(()=>({}));
+        console.error('AI provider request failed:', upstream.status, data?.error?.message || 'unknown error');
+        return send(res,502,{error:'Не удалось получить ответ. Система временно перегружена — попробуйте ещё раз, сэр.'});
       }
-      return send(res,200,{answer:textAnswer.trim()});
+      if (!upstream.body) return send(res,502,{error:'Потоковый ответ временно недоступен. Попробуйте ещё раз, сэр.'});
+      res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-cache, no-transform','Connection':'keep-alive','X-Accel-Buffering':'no'});
+      const reader=upstream.body.getReader(), decoder=new TextDecoder();
+      let buffer='', fullAnswer='';
+      while(true) {
+        const {value,done}=await reader.read();
+        if(done) break;
+        buffer+=decoder.decode(value,{stream:true});
+        const lines=buffer.split('\\n');
+        buffer=lines.pop() || '';
+        for(const line of lines) {
+          if(!line.startsWith('data:')) continue;
+          const payload=line.slice(5).trim();
+          if(payload==='[DONE]') continue;
+          try {
+            const event=JSON.parse(payload);
+            const delta=event.choices?.[0]?.delta?.content;
+            const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>p.text||'').join(''):'';
+            if(piece){fullAnswer+=piece;res.write(piece);}
+          } catch {}
+        }
+      }
+      if(!fullAnswer.trim() && !res.destroyed) res.end('Не удалось подготовить ответ. Попробуйте ещё раз, сэр.');
+      else if(!res.destroyed) res.end();
     } catch {
       return send(res,502,{error:'Не удалось связаться с системой. Проверьте подключение и попробуйте ещё раз, сэр.'});
     }
