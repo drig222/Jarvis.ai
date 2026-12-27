@@ -13,6 +13,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebSettings;
 import android.webkit.PermissionRequest;
+import android.speech.tts.TextToSpeech;
+import android.os.Bundle;
+import java.util.Locale;
 
 public class MainActivity extends Activity {
     private static final int AUDIO_PERMISSION_REQUEST = 4102;
@@ -24,6 +27,9 @@ public class MainActivity extends Activity {
     private Uri pendingCameraUri;
     private boolean startVoiceAfterPermission=false;
     private boolean startVoiceAfterCallPermission=false;
+    private TextToSpeech nativeTts;
+    private boolean nativeTtsReady=false;
+    private String pendingNativeSpeech=null;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -53,10 +59,20 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
+        nativeTts=new TextToSpeech(this,status->runOnUiThread(()->{
+            if(status==TextToSpeech.SUCCESS&&nativeTts!=null){
+                int language=nativeTts.setLanguage(new Locale("ru","RU"));
+                nativeTtsReady=language!=TextToSpeech.LANG_MISSING_DATA&&language!=TextToSpeech.LANG_NOT_SUPPORTED;
+                if(nativeTtsReady&&pendingNativeSpeech!=null){String pending=pendingNativeSpeech;pendingNativeSpeech=null;speakNative(pending,1f,1f,1f);}
+            }
+        }));
         web.loadUrl("file:///android_asset/index.html");
     }
 
     private class JarvisBridge {
+        @JavascriptInterface public void speak(String text,float rate,float pitch,float volume){runOnUiThread(()->speakNative(text,rate,pitch,volume));}
+        @JavascriptInterface public void stopSpeaking(){runOnUiThread(()->{if(nativeTts!=null)nativeTts.stop();pendingNativeSpeech=null;});}
+        @JavascriptInterface public boolean isNativeTtsAvailable(){return nativeTts!=null;}
         @JavascriptInterface public void startAlwaysOn(){runOnUiThread(()->{
             if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
                 startVoiceAfterPermission=true;
@@ -67,6 +83,14 @@ public class MainActivity extends Activity {
             stopService(new Intent(MainActivity.this,AlwaysOnVoiceService.class));
             if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false)",null);
         });}
+    }
+    private void speakNative(String text,float rate,float pitch,float volume){
+        if(text==null||text.trim().isEmpty())return;
+        if(!nativeTtsReady||nativeTts==null){pendingNativeSpeech=text;return;}
+        nativeTts.setSpeechRate(Math.max(0.7f,Math.min(1.3f,rate)));
+        nativeTts.setPitch(Math.max(0.7f,Math.min(1.3f,pitch)));
+        Bundle params=new Bundle();params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,Math.max(0f,Math.min(1f,volume)));
+        nativeTts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
     }
     private void startVoiceService(){
         startVoiceAfterPermission=false;
@@ -119,5 +143,6 @@ public class MainActivity extends Activity {
             if(startVoiceAfterPermission){if(granted)startVoiceService();else if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,'Доступ к микрофону не предоставлен')",null);}
         }
     }
+    @Override protected void onDestroy(){if(nativeTts!=null){nativeTts.stop();nativeTts.shutdown();nativeTts=null;}super.onDestroy();}
     @Override public void onBackPressed(){if(web!=null&&web.canGoBack())web.goBack();else super.onBackPressed();}
 }
