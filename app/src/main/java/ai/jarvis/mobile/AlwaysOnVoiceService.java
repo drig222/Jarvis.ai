@@ -546,6 +546,22 @@ public class AlwaysOnVoiceService extends Service {
                     }
                 }
             }
+            if(launch==null && tikTok){
+                // Android package visibility can hide an installed TikTok package from
+                // PackageManager queries on some OEM builds. Verified Android App Links
+                // are resolved by the system and can still open the installed TikTok app.
+                try{
+                    Intent appLink=new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.tiktok.com/"));
+                    appLink.addCategory(Intent.CATEGORY_BROWSABLE);
+                    appLink.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(appLink);
+                    say("Открываю TikTok, сэр.");
+                    Log.i(TAG,"TikTok opened through Android App Link fallback");
+                    return true;
+                }catch(Exception appLinkError){
+                    Log.w(TAG,"TikTok App Link fallback failed",appLinkError);
+                }
+            }
             if(launch==null){
                 say("Не нашёл установленное приложение «"+(tikTok?"TikTok":target)+"». Проверьте, что оно установлено и отображается в меню приложений, сэр.");
                 return true;
