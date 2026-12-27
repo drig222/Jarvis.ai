@@ -113,7 +113,7 @@ public class AlwaysOnVoiceService extends Service {
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
             c.setRequestMethod("POST");c.setConnectTimeout(15000);c.setReadTimeout(60000);c.setDoOutput(true);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
-            JSONObject body=new JSONObject();body.put("message",question);body.put("history",new JSONArray());body.put("research",false);
+            JSONObject body=new JSONObject();body.put("message",question);body.put("history",new JSONArray());body.put("research",false);body.put("voice",true);
             try(OutputStream os=c.getOutputStream()){os.write(body.toString().getBytes(StandardCharsets.UTF_8));}
             int status=c.getResponseCode();
             InputStream in=status>=200&&status<300?c.getInputStream():c.getErrorStream();
