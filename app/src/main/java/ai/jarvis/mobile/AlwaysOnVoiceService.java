@@ -27,6 +27,7 @@ public class AlwaysOnVoiceService extends Service {
     private PowerManager.WakeLock wakeLock;
     private boolean running=false, speaking=false, awaitingCommand=false, ttsReady=false;
     private String pendingSpeech=null;
+    private final Runnable ttsInitTimeout=()->{if(!ttsReady)notifyStatus("Голосовой движок Tecno не отвечает. Нажмите «Установить голос» в уведомлении, выберите Google Speech Services и русский язык, затем перезапустите голосовой режим.");};
     private final JSONArray chatHistory=new JSONArray();
     private final ArrayList<PhoneMatch> pendingCallMatches=new ArrayList<>();
     private final Runnable commandTimeout=()->{if(awaitingCommand){awaitingCommand=false;say("Время ожидания команды истекло, сэр.");}};
@@ -40,6 +41,7 @@ public class AlwaysOnVoiceService extends Service {
         wakeLock.acquire();
         tts=new TextToSpeech(this,status->{
             handler.post(()->{
+                handler.removeCallbacks(ttsInitTimeout);
                 if(status!=TextToSpeech.SUCCESS){ttsReady=false;notifyStatus("Android не запустил синтез речи. Проверьте движок «Преобразование текста в речь».");return;}
                 int languageStatus=tts.setLanguage(new Locale("ru","RU"));
                 if(languageStatus==TextToSpeech.LANG_MISSING_DATA||languageStatus==TextToSpeech.LANG_NOT_SUPPORTED){
@@ -59,6 +61,7 @@ public class AlwaysOnVoiceService extends Service {
                 if(pendingSpeech!=null){String queued=pendingSpeech;pendingSpeech=null;speakNow(queued);}
             });
         });
+        handler.postDelayed(ttsInitTimeout,12000);
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent!=null && "STOP".equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
@@ -76,7 +79,9 @@ public class AlwaysOnVoiceService extends Service {
         Intent stop=new Intent(this,AlwaysOnVoiceService.class).setAction("STOP");
         PendingIntent pi=PendingIntent.getService(this,7413,stop,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-        return b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("J.A.R.V.I.S. — голосовой режим").setContentText(status).setOngoing(true).addAction(android.R.drawable.ic_media_pause,"Остановить",pi).build();
+        Intent installVoice=new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA);
+        PendingIntent voicePi=PendingIntent.getActivity(this,7414,installVoice,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        return b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("J.A.R.V.I.S. — голосовой режим").setContentText(status).setOngoing(true).addAction(android.R.drawable.ic_menu_manage,"Установить голос",voicePi).addAction(android.R.drawable.ic_media_pause,"Остановить",pi).build();
     }
     private void notifyStatus(String status){
         try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFICATION_ID,buildNotification(status));}catch(Exception ignored){}
