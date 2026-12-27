@@ -519,9 +519,23 @@ public class AlwaysOnVoiceService extends Service {
     }
     private boolean isTimeRequest(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
-        return q.matches(".*(сколько.*врем(?:я|ени)|котор.*час|сейчас.*время|время.*в).*");
+        return q.matches(".*(сколько.*врем\\p{L}*|котор.*час|сейчас.*врем\\p{L}*|врем\\p{L}*.*в|скажи.*час|текуще.*врем\\p{L}*).*");
+    }
+    private boolean isOryolTimeRequest(String question){
+        String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
+        return isTimeRequest(q) && q.matches(".*(^|[^\\p{L}])(орел|орле|орла|орлу|орлом)([^\\p{L}]|$).*");
     }
     private void askServer(String question){
+        // Resolve Oryol time locally before offline/online routing. This avoids
+        // model-generated timezone explanations and works even with offline mode enabled.
+        if(isOryolTimeRequest(question)){
+            java.text.SimpleDateFormat fmt=new java.text.SimpleDateFormat("HH:mm, EEEE, d MMMM",new Locale("ru","RU"));
+            fmt.setTimeZone(TimeZone.getTimeZone("Europe/Moscow"));
+            String result="В Орле сейчас "+fmt.format(new Date())+" (московское время, UTC+3).";
+            synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
+            handler.post(()->say(result));
+            return;
+        }
         if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&(!isLiveInfoRequest(question)||isTimeRequest(question))&&!isWebSearchRequest(question)){
             String result=offlineVoiceAnswer(question);
             synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
