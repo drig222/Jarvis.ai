@@ -188,7 +188,7 @@ const server = http.createServer(async (req,res) => {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.2,max_tokens:parsed.voice===true?1200:3200,stream:true}),
+        body:JSON.stringify({model,messages,temperature:0.2,max_tokens:parsed.voice===true?500:3200,stream:true}),
         signal:AbortSignal.timeout(30000)
       });
       if (!upstream.ok) {
