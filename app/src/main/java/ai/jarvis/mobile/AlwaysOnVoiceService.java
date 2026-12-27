@@ -49,6 +49,8 @@ public class AlwaysOnVoiceService extends Service {
                     ttsEngineNames.add(service.serviceInfo.packageName);
             }
         }catch(Exception e){Log.w(TAG,"Cannot enumerate TTS services",e);}
+        // Last resort: let Android choose its configured default TTS engine.
+        ttsEngineNames.add(null);
         initTtsEngine();
         handler.postDelayed(ttsInitTimeout,12000);
     }
@@ -61,7 +63,8 @@ public class AlwaysOnVoiceService extends Service {
         final String engineName=ttsEngineNames.get(ttsEngineIndex++);
         final int generation=++ttsInitGeneration;
         try{
-            notifyStatus("Запускаю голосовой движок: "+engineName);
+            String engineLabel=engineName==null?"системный голос Android по умолчанию":engineName;
+            notifyStatus("Запускаю голосовой движок: "+engineLabel);
             tts=new TextToSpeech(this,status->handler.post(()->{
                 if(generation!=ttsInitGeneration)return;
                 if(status!=TextToSpeech.SUCCESS){shutdownTts();initTtsEngine();return;}
@@ -78,7 +81,7 @@ public class AlwaysOnVoiceService extends Service {
                 });
                 ttsReady=true;
                 handler.removeCallbacks(ttsInitTimeout);
-                notifyStatus("Русский голос готов: "+engineName);
+                notifyStatus("Русский голос готов: "+engineLabel);
                 if(pendingSpeech!=null){String queued=pendingSpeech;pendingSpeech=null;speakNow(queued);}
             }),engineName);
             handler.removeCallbacks(ttsInitTimeout);
@@ -87,6 +90,11 @@ public class AlwaysOnVoiceService extends Service {
     }
     private void tryNextTtsEngine(){
         if(ttsReady)return;
+        handler.removeCallbacks(ttsInitTimeout);
+        shutdownTts();
+        initTtsEngine();
+    }
+    private void switchToNextTtsEngine(){
         handler.removeCallbacks(ttsInitTimeout);
         shutdownTts();
         initTtsEngine();
@@ -315,6 +323,7 @@ public class AlwaysOnVoiceService extends Service {
         handler.post(()->say(result));
     }
     private void say(String text){
+        if(text==null||text.trim().isEmpty())return;
         if(!ttsReady||tts==null){
             pendingSpeech=text;
             speaking=false;
@@ -331,7 +340,7 @@ public class AlwaysOnVoiceService extends Service {
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,1.0f);
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_PAN,0.0f);
         int result=tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
-        if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Ошибка запуска озвучивания. Проверьте движок и русский голос Android.");restart();}
+        if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Не удалось запустить голос. Переключаюсь на другой движок Android…");handler.post(this::switchToNextTtsEngine);}
     }
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
     @Override public void onDestroy(){
