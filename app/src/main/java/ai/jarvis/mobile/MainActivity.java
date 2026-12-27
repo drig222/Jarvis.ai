@@ -137,6 +137,21 @@ public class MainActivity extends Activity {
             try{Intent launch=pm.getLaunchIntentForPackage(best.packageName);launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(launch);return true;}
             catch(Exception e){android.util.Log.e("JarvisApps","Cannot launch "+best.packageName,e);speakNative("Не удалось открыть приложение.",1f,1f,1f);return false;}
         }
+        @JavascriptInterface public boolean setAlarm(int hour,int minute){
+            if(hour<0||hour>23||minute<0||minute>59)return false;
+            runOnUiThread(()->{
+                try{
+                    Intent alarm=new Intent(android.provider.AlarmClock.ACTION_SET_ALARM);
+                    alarm.putExtra(android.provider.AlarmClock.EXTRA_HOUR,hour);
+                    alarm.putExtra(android.provider.AlarmClock.EXTRA_MINUTES,minute);
+                    alarm.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI,true);
+                    alarm.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE,"J.A.R.V.I.S.");
+                    if(alarm.resolveActivity(getPackageManager())!=null)startActivity(alarm);
+                    else speakNative("На устройстве не найдено приложение часов для установки будильника.",1f,1f,1f);
+                }catch(Exception e){android.util.Log.e("JarvisAlarm","Cannot set alarm",e);speakNative("Не удалось установить будильник через приложение часов.",1f,1f,1f);}
+            });
+            return true;
+        }
         @JavascriptInterface public void callContact(String name){
             runOnUiThread(()->{
                 if(name==null||name.trim().isEmpty())return;
