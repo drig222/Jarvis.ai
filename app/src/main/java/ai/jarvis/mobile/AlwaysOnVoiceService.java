@@ -306,17 +306,17 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false));
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
-            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
+            i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,8);
             ArrayList<String> speechHints=new ArrayList<>(Arrays.asList(
                 "Джарвис","Джарвес","Джервис","Жарвис","Jarvis","Джарвиз",
                 "пожалуйста","объясни","расскажи","найди","поищи","открой","закрой",
                 "позвони","набери","включи","выключи","остановись","отмена",
                 "сколько","почему","зачем","как работает","помоги","повтори",
-                "переведи","посчитай","реши задачу","напомни","который час",
+                "переведи","посчитай","реши задачу","напомни","который час","ТикТок","TikTok","тик ток","открой ТикТок","открой приложение",
                 "следующий вопрос","найди человека","найти человека","найди по номеру","проверь номер","проверить номер","номер телефона","да","нет","первый","второй","третий"));
             i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,2300);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,3500);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,2400);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
@@ -356,6 +356,10 @@ public class AlwaysOnVoiceService extends Service {
             if(number>=0&&number<pendingCallMatches.size()){PhoneMatch selected=pendingCallMatches.get(number);pendingCallMatches.clear();placeCall(selected);return;}
             if(choice.contains("отмена")||choice.contains("не надо")){pendingCallMatches.clear();say("Звонок отменён, сэр.");return;}
         }
+        // App launching is a harmless local action: accept it even when the wake word
+        // was missed by speech recognition. Calls and other sensitive actions still
+        // remain behind the normal wake-word flow.
+        if(handleAppOpenCommand(command))return;
         // Native Android app-launch and contact-call commands are handled before server chat.
         // Wake-word session: say "Джарвис" once, then speak naturally.
         // Keep the conversation open for 30 seconds after each utterance.
@@ -398,7 +402,6 @@ public class AlwaysOnVoiceService extends Service {
             say("Автономный режим выключен, сэр.");
             return;
         }
-        if(handleAppOpenCommand(command))return;
         if(handleCallCommand(command))return;
         if(handlePhoneCheckCommand(command))return;
         final String text=command.trim();
@@ -438,22 +441,40 @@ public class AlwaysOnVoiceService extends Service {
     }
     private boolean handleAppOpenCommand(String command){
         String q=command==null?"":command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
-        if(!q.matches("^(открой|запусти|включи)\\s+.*"))return false;
-        String target=q.replaceFirst("^(открой|запусти|включи)\\s+","").replaceAll("[.!?,]+$","").trim();
+        q=q.replaceFirst("^(?:джарвис|джарвес|джервис|жарвис|jarvis)[, ]+","");
+        if(!q.matches("^(открой|запусти|включи|открыть|запустить)\\s+.*"))return false;
+        String target=q.replaceFirst("^(открой|запусти|включи|открыть|запустить)\\s+","").replaceAll("[.!?,]+$","").trim();
         String packageName=null,label=null;
-        if(target.matches("тик ?ток|тикток|tiktok")){packageName="com.zhiliaoapp.musically";label="TikTok";}
+        if(target.matches("тик ?ток|тикток|тик ток|тикток|tiktok|тиктокк")){packageName="com.zhiliaoapp.musically";label="TikTok";}
         else if(target.matches("ютуб|youtube|ю туб")){packageName="com.google.android.youtube";label="YouTube";}
         else if(target.matches("телеграм|telegram")){packageName="org.telegram.messenger";label="Telegram";}
         else if(target.matches("ватсап|whatsapp|вотсап")){packageName="com.whatsapp";label="WhatsApp";}
         else if(target.matches("инстаграм|instagram")){packageName="com.instagram.android";label="Instagram";}
-        else return false;
         try{
-            Intent launch=getPackageManager().getLaunchIntentForPackage(packageName);
-            if(launch==null){say(label+" не установлен на этом телефоне, сэр.");return true;}
+            android.content.pm.PackageManager pm=getPackageManager();
+            Intent launch=packageName==null?null:pm.getLaunchIntentForPackage(packageName);
+            // If the well-known package name differs by region/build, locate the
+            // installed app by its visible label or package name.
+            if(launch==null){
+                String wanted=target.replaceAll("[^\\p{L}\\p{N}]","");
+                for(android.content.pm.ApplicationInfo app:pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)){
+                    Intent candidateIntent=pm.getLaunchIntentForPackage(app.packageName);
+                    if(candidateIntent==null)continue;
+                    String appLabel=pm.getApplicationLabel(app).toString().toLowerCase(new Locale("ru","RU")).replace("ё","е").replaceAll("[^\\p{L}\\p{N}]","");
+                    String pkg=app.packageName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
+                    boolean match=appLabel.equals(wanted)||appLabel.contains(wanted)||wanted.contains(appLabel);
+                    if(target.matches("тик ?ток|тикток|тик ток|tiktok|тиктокк")&&(appLabel.contains("tiktok")||pkg.contains("musically")||pkg.contains("tiktok")))match=true;
+                    if(match){packageName=app.packageName;label=pm.getApplicationLabel(app).toString();launch=candidateIntent;break;}
+                }
+            }
+            if(launch==null){
+                say((label==null?"Не нашёл установленное приложение «"+target+"».":label+" не установлено на этом телефоне.")+" Сэр, проверьте название приложения.");
+                return true;
+            }
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(launch);
-            say("Открываю "+label+", сэр.");
-        }catch(Exception e){Log.e(TAG,"Cannot open app "+packageName,e);say("Не получилось открыть "+label+", сэр.");}
+            say("Открываю "+(label==null?target:label)+", сэр.");
+        }catch(Exception e){Log.e(TAG,"Cannot open app "+packageName,e);say("Не получилось открыть "+(label==null?target:label)+", сэр.");}
         return true;
     }
     private static class PhoneMatch {
