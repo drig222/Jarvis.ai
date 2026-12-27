@@ -397,6 +397,7 @@ public class AlwaysOnVoiceService extends Service {
             say("Автономный режим выключен, сэр.");
             return;
         }
+        if(handleAppOpenCommand(command))return;
         if(handleCallCommand(command))return;
         final String text=command.trim();
         if(text.isEmpty()){restart();return;}
@@ -432,6 +433,26 @@ public class AlwaysOnVoiceService extends Service {
         }
         if(i<a.length()||j<b.length())errors++;
         return errors;
+    }
+    private boolean handleAppOpenCommand(String command){
+        String q=command==null?"":command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
+        if(!q.matches("^(открой|запусти|включи)\\s+.*"))return false;
+        String target=q.replaceFirst("^(открой|запусти|включи)\\s+","").replaceAll("[.!?,]+$","").trim();
+        String packageName=null,label=null;
+        if(target.matches("тик ?ток|тикток|tiktok")){packageName="com.zhiliaoapp.musically";label="TikTok";}
+        else if(target.matches("ютуб|youtube|ю туб")){packageName="com.google.android.youtube";label="YouTube";}
+        else if(target.matches("телеграм|telegram")){packageName="org.telegram.messenger";label="Telegram";}
+        else if(target.matches("ватсап|whatsapp|вотсап")){packageName="com.whatsapp";label="WhatsApp";}
+        else if(target.matches("инстаграм|instagram")){packageName="com.instagram.android";label="Instagram";}
+        else return false;
+        try{
+            Intent launch=getPackageManager().getLaunchIntentForPackage(packageName);
+            if(launch==null){say(label+" не установлен на этом телефоне, сэр.");return true;}
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(launch);
+            say("Открываю "+label+", сэр.");
+        }catch(Exception e){Log.e(TAG,"Cannot open app "+packageName,e);say("Не получилось открыть "+label+", сэр.");}
+        return true;
     }
     private static class PhoneMatch {
         final String name,number;
