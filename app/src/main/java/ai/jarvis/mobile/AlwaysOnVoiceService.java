@@ -34,6 +34,7 @@ public class AlwaysOnVoiceService extends Service {
     private final JSONArray chatHistory=new JSONArray();
     private final ArrayList<PhoneMatch> pendingCallMatches=new ArrayList<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
+    private final Runnable conversationTimeout=()->{awaitingCommand=false;Log.i(TAG,"Voice conversation session expired; waiting for wake word");};
 
     private boolean ttsInitializationStarted=false;
     private volatile String lastPartialTranscript="";
@@ -202,7 +203,7 @@ public class AlwaysOnVoiceService extends Service {
                 public void onEndOfSpeech(){
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
-                    handler.postDelayed(recognitionResultWatchdog,3000);
+                    handler.postDelayed(recognitionResultWatchdog,2400);
                     // Wait without flashing status messages.
                 }
                 public void onError(int e){
@@ -271,8 +272,8 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,false);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,3);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,900);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,500);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,750);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,400);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
@@ -294,20 +295,35 @@ public class AlwaysOnVoiceService extends Service {
             if(number>=0&&number<pendingCallMatches.size()){PhoneMatch selected=pendingCallMatches.get(number);pendingCallMatches.clear();placeCall(selected);return;}
             if(choice.contains("отмена")||choice.contains("не надо")){pendingCallMatches.clear();say("Звонок отменён, сэр.");return;}
         }
-        // Always-on conversational mode: every recognized utterance is a command.
-        // No wake word and no separate second utterance are required.
-        awaitingCommand=false;
-        if(command.matches("(?i)^(джарвис|jarvis)[.!?, ]*$")){
-            say("Я слушаю, сэр. Говорите.");
-            return;
+        // Wake-word session: say "Джарвис" once, then speak naturally.
+        // Keep the conversation open for 30 seconds after each utterance.
+        int wakeEnd=findWakeWordEnd(low);
+        if(!awaitingCommand){
+            if(wakeEnd<0){restart();return;}
+            awaitingCommand=true;
+            refreshConversationTimeout();
+            command=command.substring(Math.min(wakeEnd,command.length())).replaceFirst("^[,.:;\\s]+","");
+            if(command.trim().isEmpty()){
+                say("Да, сэр.");
+                return;
+            }
+        }else{
+            refreshConversationTimeout();
+            if(wakeEnd>=0){
+                command=command.substring(Math.min(wakeEnd,command.length())).replaceFirst("^[,.:;\\s]+","");
+                if(command.trim().isEmpty()){
+                    say("Да, сэр.");
+                    return;
+                }
+            }
         }
-        command=command.replaceFirst("(?i)^(джарвис|джарвес|джервис|жарвис|jarvis)[,.:;\\s]+","");
-        if(command.trim().isEmpty()){restart();return;}
         if(handleCallCommand(command))return;
-        final String text=command;
+        final String text=command.trim();
+        if(text.isEmpty()){restart();return;}
         notifyStatus("Распознано: "+text+". Отправляю запрос…");
         new Thread(()->askServer(text)).start();
     }
+    private void refreshConversationTimeout(){handler.removeCallbacks(conversationTimeout);handler.postDelayed(conversationTimeout,30000);}
     private boolean hasWakeWord(String phrase){return findWakeWordEnd(phrase==null?"":phrase.toLowerCase(new Locale("ru","RU")).replace("ё","е"))>=0;}
     private int findWakeWordEnd(String phrase){
         String[] wakeWords={"джарвис","джарвес","джервис","жарвис","жарвес","джарвиз","джарвус","jarvis"};
@@ -454,7 +470,7 @@ public class AlwaysOnVoiceService extends Service {
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
     @Override public void onDestroy(){
         running=false;
-        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacks(recognitionResultWatchdog);handler.removeCallbacksAndMessages(null);
+        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacks(recognitionResultWatchdog);handler.removeCallbacks(conversationTimeout);handler.removeCallbacksAndMessages(null);
         if(recognizer!=null){recognizer.cancel();recognizer.destroy();recognizer=null;}
         if(tts!=null){tts.stop();tts.shutdown();tts=null;}
         if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();
