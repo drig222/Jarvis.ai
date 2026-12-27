@@ -190,6 +190,23 @@ public class MainActivity extends Activity {
     }
     private String normalizeContactSearch(String value){
         String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е").replaceAll("[^\\p{L}\\p{N}]","");
+        // Normalize common dative forms heard in commands like «позвони Вове».
+        switch(v){
+            case "вове": return "вова";
+            case "диме": return "дима";
+            case "саше": return "саша";
+            case "паше": return "паша";
+            case "мише": return "миша";
+            case "геше": return "геша";
+            case "леше": return "леша";
+            case "андрею": return "андрей";
+            case "сергею": return "сергей";
+            case "алексею": return "алексей";
+            case "евгению": return "евгений";
+            case "валерию": return "валерий";
+            case "василию": return "василий";
+            case "лаврентию": return "лаврентий";
+        }
         if(v.matches("мам.*"))return "мама";
         if(v.matches("пап.*"))return "папа";
         if(v.matches("бабуш.*|бабул.*"))return "бабушка";
