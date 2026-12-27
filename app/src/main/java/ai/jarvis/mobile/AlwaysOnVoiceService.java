@@ -78,7 +78,7 @@ public class AlwaysOnVoiceService extends Service {
                 handler.removeCallbacks(ttsInitTimeout);
                 notifyStatus("Русский голос готов: "+engineName);
                 if(pendingSpeech!=null){String queued=pendingSpeech;pendingSpeech=null;speakNow(queued);}
-            }));
+            }),engineName);
             handler.removeCallbacks(ttsInitTimeout);
             handler.postDelayed(ttsInitTimeout,12000);
         }catch(Exception e){Log.e(TAG,"TTS engine init failed: "+engineName,e);shutdownTts();initTtsEngine();}
