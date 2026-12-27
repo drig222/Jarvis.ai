@@ -17,11 +17,13 @@ import android.webkit.PermissionRequest;
 public class MainActivity extends Activity {
     private static final int AUDIO_PERMISSION_REQUEST = 4102;
     private static final int FILE_CHOOSER_REQUEST = 4103;
+    private static final int CALL_PERMISSION_REQUEST = 4104;
     private WebView web;
     private PermissionRequest pendingAudioRequest;
     private ValueCallback<Uri[]> pendingFileCallback;
     private Uri pendingCameraUri;
     private boolean startVoiceAfterPermission=false;
+    private boolean startVoiceAfterCallPermission=false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -68,6 +70,17 @@ public class MainActivity extends Activity {
     }
     private void startVoiceService(){
         startVoiceAfterPermission=false;
+        boolean contacts=checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean calls=checkSelfPermission(android.Manifest.permission.CALL_PHONE)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(!contacts||!calls){
+            startVoiceAfterCallPermission=true;
+            requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.CALL_PHONE},CALL_PERMISSION_REQUEST);
+            return;
+        }
+        launchVoiceService();
+    }
+    private void launchVoiceService(){
+        startVoiceAfterCallPermission=false;
         Intent intent=new Intent(this,AlwaysOnVoiceService.class);
         if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.O)startForegroundService(intent);else startService(intent);
         if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(true)",null);
@@ -95,6 +108,11 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode==CALL_PERMISSION_REQUEST){
+            startVoiceAfterCallPermission=false;
+            launchVoiceService();
+            return;
+        }
         if(requestCode==AUDIO_PERMISSION_REQUEST){
             boolean granted=grantResults.length>0&&grantResults[0]==android.content.pm.PackageManager.PERMISSION_GRANTED;
             if(pendingAudioRequest!=null){PermissionRequest request=pendingAudioRequest;pendingAudioRequest=null;if(granted)request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});else request.deny();}
