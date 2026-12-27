@@ -109,6 +109,7 @@ public class AlwaysOnVoiceService extends Service {
         if(Build.VERSION.SDK_INT>=29) startForeground(NOTIFICATION_ID,n,ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(NOTIFICATION_ID,n);
         if(!running){running=true;startRecognition();}
+        publishVoiceStatus(true,"Голосовая служба запущена. Запускаю распознавание речи…");
         return START_STICKY;
     }
     private void createChannel(){
@@ -123,8 +124,18 @@ public class AlwaysOnVoiceService extends Service {
         PendingIntent voicePi=PendingIntent.getActivity(this,7414,installVoice,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         return b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("J.A.R.V.I.S. — голосовой режим").setContentText(status).setOngoing(true).addAction(android.R.drawable.ic_menu_manage,"Установить голос",voicePi).addAction(android.R.drawable.ic_media_pause,"Остановить",pi).build();
     }
+    private void publishVoiceStatus(boolean active,String status){
+        try{
+            Intent event=new Intent("ai.jarvis.mobile.VOICE_STATUS");
+            event.setPackage(getPackageName());
+            event.putExtra("active",active);
+            event.putExtra("status",status);
+            sendBroadcast(event);
+        }catch(Exception e){Log.w(TAG,"Cannot publish voice status",e);}
+    }
     private void notifyStatus(String status){
         try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFICATION_ID,buildNotification(status));}catch(Exception ignored){}
+        publishVoiceStatus(running,status);
     }
     private void startRecognition(){
         if(!running||speaking)return;
@@ -344,7 +355,8 @@ public class AlwaysOnVoiceService extends Service {
     }
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
     @Override public void onDestroy(){
-        running=false;handler.removeCallbacksAndMessages(null);
+        running=false;
+        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacksAndMessages(null);
         if(recognizer!=null){recognizer.cancel();recognizer.destroy();recognizer=null;}
         if(tts!=null){tts.stop();tts.shutdown();tts=null;}
         if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();
