@@ -2,6 +2,10 @@ package ai.jarvis.mobile;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.PackageManager;
+import android.Manifest;
+import android.provider.ContactsContract;
+import android.media.AudioAttributes;
 import android.content.pm.ServiceInfo;
 import android.os.*;
 import android.speech.*;
@@ -21,6 +25,8 @@ public class AlwaysOnVoiceService extends Service {
     private TextToSpeech tts;
     private PowerManager.WakeLock wakeLock;
     private boolean running=false, speaking=false, awaitingCommand=false;
+    private final JSONArray chatHistory=new JSONArray();
+    private final ArrayList<PhoneMatch> pendingCallMatches=new ArrayList<>();
     private final Runnable commandTimeout=()->{if(awaitingCommand){awaitingCommand=false;say("Время ожидания команды истекло, сэр.");}};
     private final Handler handler=new Handler(Looper.getMainLooper());
 
@@ -30,7 +36,18 @@ public class AlwaysOnVoiceService extends Service {
         PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
         wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
         wakeLock.acquire();
-        tts=new TextToSpeech(this,status->{if(status==TextToSpeech.SUCCESS){tts.setLanguage(new Locale("ru","RU"));}});
+        tts=new TextToSpeech(this,status->{
+            if(status==TextToSpeech.SUCCESS){
+                tts.setLanguage(new Locale("ru","RU"));
+                tts.setSpeechRate(1.0f);
+                if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
+                    @Override public void onStart(String id){}
+                    @Override public void onDone(String id){handler.post(()->{speaking=false;restart();});}
+                    @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Ошибка озвучивания. Проверьте движок речи и громкость.");restart();});}
+                });
+            } else notifyStatus("Не удалось запустить синтез речи Android.");
+        });
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent!=null && "STOP".equals(intent.getAction())){stopSelf();return START_NOT_STICKY;}
@@ -43,26 +60,34 @@ public class AlwaysOnVoiceService extends Service {
     private void createChannel(){
         if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"J.A.R.V.I.S. — голосовой режим",NotificationManager.IMPORTANCE_LOW);ch.setDescription("Постоянное голосовое прослушивание по вашей команде");getSystemService(NotificationManager.class).createNotificationChannel(ch);}
     }
-    private Notification buildNotification(){
+    private Notification buildNotification(){return buildNotification("Скажите «Джарвис» и затем команду.");}
+    private Notification buildNotification(String status){
         Intent stop=new Intent(this,AlwaysOnVoiceService.class).setAction("STOP");
         PendingIntent pi=PendingIntent.getService(this,7413,stop,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,CHANNEL):new Notification.Builder(this);
-        return b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("J.A.R.V.I.S. слушает").setContentText("Скажите «Джарвис» и затем команду. Нажмите, чтобы остановить.").setOngoing(true).addAction(android.R.drawable.ic_media_pause,"Остановить",pi).build();
+        return b.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("J.A.R.V.I.S. — голосовой режим").setContentText(status).setOngoing(true).addAction(android.R.drawable.ic_media_pause,"Остановить",pi).build();
+    }
+    private void notifyStatus(String status){
+        try{((NotificationManager)getSystemService(NOTIFICATION_SERVICE)).notify(NOTIFICATION_ID,buildNotification(status));}catch(Exception ignored){}
     }
     private void startRecognition(){
         if(!running||speaking)return;
         try{
             if(recognizer!=null){recognizer.destroy();recognizer=null;}
             if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,5000);return;}
-            if(Build.VERSION.SDK_INT>=31 && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-            else recognizer=SpeechRecognizer.createSpeechRecognizer(this);
+            recognizer=SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener(){
-                public void onReadyForSpeech(Bundle p){}
-                public void onBeginningOfSpeech(){}
+                public void onReadyForSpeech(Bundle p){notifyStatus("Микрофон активен — скажите «Джарвис».");}
+                public void onBeginningOfSpeech(){notifyStatus("Распознаю речь…");}
                 public void onRmsChanged(float r){}
                 public void onBufferReceived(byte[] b){}
                 public void onEndOfSpeech(){}
-                public void onError(int e){if(running&&!speaking)handler.postDelayed(AlwaysOnVoiceService.this::startRecognition,900);}
+                public void onError(int e){
+                    Log.w(TAG,"SpeechRecognizer error="+e);
+                    if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS)notifyStatus("Нет разрешения на микрофон.");
+                    else if(e==SpeechRecognizer.ERROR_NETWORK||e==SpeechRecognizer.ERROR_NETWORK_TIMEOUT)notifyStatus("Нет связи с распознаванием речи. Повторяю попытку…");
+                    if(running&&!speaking)handler.postDelayed(AlwaysOnVoiceService.this::startRecognition,1300);
+                }
                 public void onResults(Bundle b){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty())handlePhrase(a.get(0));else restart();}
                 public void onPartialResults(Bundle b){}
                 public void onEvent(int t,Bundle p){}
@@ -71,17 +96,24 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE,"ru-RU");
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE,"ru-RU");
-            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,true);
+            i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE,false);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true);
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,900);
+            notifyStatus("Готов слушать. Скажите «Джарвис».");
             recognizer.startListening(i);
         }catch(Exception e){Log.e(TAG,"recognition start failed",e);handler.postDelayed(this::startRecognition,2500);}
     }
     private void handlePhrase(String phrase){
         String p=phrase==null?"":phrase.trim();
         String low=p.toLowerCase(new Locale("ru","RU")).replace("ё","е");
+        if(!pendingCallMatches.isEmpty()){
+            String choice=low.replaceAll("[^\\p{L}\\p{N} ]","").trim();
+            int number=(choice.contains("втор")||choice.equals("2"))?1:(choice.contains("трет")||choice.equals("3"))?2:(choice.contains("перв")||choice.equals("1"))?0:-1;
+            if(number>=0&&number<pendingCallMatches.size()){PhoneMatch selected=pendingCallMatches.get(number);pendingCallMatches.clear();placeCall(selected);return;}
+            if(choice.contains("отмена")||choice.contains("не надо")){pendingCallMatches.clear();say("Звонок отменён, сэр.");return;}
+        }
         int at=low.indexOf("джарвис");
         int en=low.indexOf("jarvis");
         if(at<0 || (en>=0&&en<at))at=en;
@@ -103,8 +135,65 @@ public class AlwaysOnVoiceService extends Service {
             say("Слушаю команду, сэр.");
             return;
         }
+        if(handleCallCommand(command))return;
         final String text=command;
+        notifyStatus("Команда распознана. Обрабатываю…");
         new Thread(()->askServer(text)).start();
+    }
+    private static class PhoneMatch {
+        final String name,number;
+        PhoneMatch(String name,String number){this.name=name;this.number=number;}
+    }
+    private boolean handleCallCommand(String command){
+        String lower=command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
+        if(!(lower.startsWith("позвони ")||lower.startsWith("набери ")||lower.startsWith("вызови ")||lower.startsWith("позвонить ")))return false;
+        String target=lower.replaceFirst("^(позвони|набери|вызови|позвонить)\\s+","").replaceAll("[.!?,]+$","").trim();
+        if(target.isEmpty()){say("Кому позвонить, сэр?");return true;}
+        if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
+            say("Для звонков разрешите доступ к контактам и телефону в настройках приложения.");return true;
+        }
+        String normalized=target;
+        if(target.matches("маме|маму|мамой"))normalized="мама";
+        else if(target.matches("папе|папу|папой"))normalized="папа";
+        else if(target.matches("бабушке|бабушку"))normalized="бабушка";
+        else if(target.matches("дедушке|дедушку"))normalized="дедушка";
+        else if(target.equals("сестре"))normalized="сестра";
+        else if(target.equals("брату"))normalized="брат";
+        ArrayList<PhoneMatch> matches=new ArrayList<>();
+        android.database.Cursor cursor=null;
+        try{
+            cursor=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" COLLATE LOCALIZED ASC");
+            if(cursor!=null)while(cursor.moveToNext()){
+                String name=cursor.getString(0),number=cursor.getString(1);
+                if(name==null||number==null||number.trim().isEmpty())continue;
+                String n=name.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
+                if(n.equals(normalized)||n.contains(normalized)||normalized.contains(n)){
+                    boolean duplicate=false;for(PhoneMatch m:matches)if(m.number.replaceAll("\\D","").equals(number.replaceAll("\\D","")))duplicate=true;
+                    if(!duplicate)matches.add(new PhoneMatch(name,number));
+                }
+            }
+        }catch(Exception e){Log.e(TAG,"contacts lookup failed",e);}
+        finally{if(cursor!=null)cursor.close();}
+        if(matches.isEmpty()){say("Не нашёл контакт «"+target+"» с номером телефона, сэр.");return true;}
+        if(matches.size()>1){
+            pendingCallMatches.clear();pendingCallMatches.addAll(matches.subList(0,Math.min(3,matches.size())));
+            StringBuilder prompt=new StringBuilder("Нашёл несколько контактов. ");
+            for(int i=0;i<pendingCallMatches.size();i++)prompt.append(i+1).append(": ").append(pendingCallMatches.get(i).name).append(". ");
+            prompt.append("Скажите первый, второй или третий. Для отмены скажите «отмена».");
+            say(prompt.toString());return true;
+        }
+        placeCall(matches.get(0));return true;
+    }
+    private void placeCall(PhoneMatch match){
+        try{
+            if(checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){say("Нет разрешения на совершение звонков.");return;}
+            notifyStatus("Звоню: "+match.name);
+            say("Звоню "+match.name+", сэр.");
+            handler.postDelayed(()->{
+                try{Intent call=new Intent(Intent.ACTION_CALL,Uri.fromParts("tel",match.number,null));call.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(call);}
+                catch(Exception e){Log.e(TAG,"call launch failed",e);notifyStatus("Не удалось открыть вызов.");}
+            },900);
+        }catch(Exception e){Log.e(TAG,"call failed",e);say("Не удалось выполнить звонок.");}
     }
     private void askServer(String question){
         String answer;
@@ -113,7 +202,7 @@ public class AlwaysOnVoiceService extends Service {
             HttpURLConnection c=(HttpURLConnection)url.openConnection();
             c.setRequestMethod("POST");c.setConnectTimeout(15000);c.setReadTimeout(60000);c.setDoOutput(true);
             c.setRequestProperty("Content-Type","application/json; charset=utf-8");
-            JSONObject body=new JSONObject();body.put("message",question);body.put("history",new JSONArray());body.put("research",false);body.put("voice",true);
+            JSONObject body=new JSONObject();body.put("message",question);body.put("history",new JSONArray(chatHistory.toString()));body.put("research",false);body.put("voice",true);
             try(OutputStream os=c.getOutputStream()){os.write(body.toString().getBytes(StandardCharsets.UTF_8));}
             int status=c.getResponseCode();
             InputStream in=status>=200&&status<300?c.getInputStream():c.getErrorStream();
@@ -132,19 +221,27 @@ public class AlwaysOnVoiceService extends Service {
             c.disconnect();
         }catch(Exception e){Log.e(TAG,"API request failed",e);answer="Не удалось связаться с сервером. Проверьте интернет."; }
         final String result=answer;
+        synchronized(chatHistory){
+            chatHistory.put(new JSONObject().put("role","user").put("content",question));
+            chatHistory.put(new JSONObject().put("role","assistant").put("content",result));
+            JSONArray trimmed=new JSONArray();
+            for(int i=Math.max(0,chatHistory.length()-8);i<chatHistory.length();i++)trimmed.put(chatHistory.optJSONObject(i));
+            while(chatHistory.length()>0)chatHistory.remove(0);
+            for(int i=0;i<trimmed.length();i++)chatHistory.put(trimmed.optJSONObject(i));
+        }
         handler.post(()->say(result));
     }
     private void say(String text){
         speaking=true;
+        notifyStatus("Отвечаю голосом…");
         if(tts!=null){
             tts.setSpeechRate(1.0f);
             Bundle params=new Bundle();
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME,1.0f);
             params.putFloat(TextToSpeech.Engine.KEY_PARAM_PAN,0.0f);
-            tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-answer");
-            handler.postDelayed(()->{speaking=false;restart();},Math.min(60000,Math.max(4500,text.length()*85L)));
-        }
-        else {speaking=false;restart();}
+            int result=tts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
+            if(result==TextToSpeech.ERROR){speaking=false;notifyStatus("Ошибка TTS. Проверьте движок речи.");restart();}
+        }else{speaking=false;notifyStatus("Синтез речи не готов.");restart();}
     }
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
     @Override public void onDestroy(){
