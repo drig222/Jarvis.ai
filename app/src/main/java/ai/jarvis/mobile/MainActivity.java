@@ -99,6 +99,43 @@ public class MainActivity extends Activity {
                 requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},AUDIO_PERMISSION_REQUEST);
             } else requestNotificationPermissionThenStart();
         });}
+        @JavascriptInterface public String getInstalledApps(){
+            try{
+                org.json.JSONArray apps=new org.json.JSONArray();
+                android.content.pm.PackageManager pm=getPackageManager();
+                java.util.List<android.content.pm.ApplicationInfo> installed=pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA);
+                for(android.content.pm.ApplicationInfo app:installed){
+                    Intent launch=pm.getLaunchIntentForPackage(app.packageName);
+                    if(launch==null)continue;
+                    org.json.JSONObject item=new org.json.JSONObject();
+                    item.put("name",pm.getApplicationLabel(app).toString());
+                    item.put("packageName",app.packageName);
+                    apps.put(item);
+                }
+                return apps.toString();
+            }catch(Exception e){android.util.Log.e("JarvisApps","Cannot list apps",e);return "[]";}
+        }
+        @JavascriptInterface public boolean openApp(String requestedName){
+            if(requestedName==null||requestedName.trim().isEmpty())return false;
+            String wanted=normalizeAppName(requestedName);
+            android.content.pm.PackageManager pm=getPackageManager();
+            android.content.pm.ApplicationInfo best=null;int bestScore=0;
+            for(android.content.pm.ApplicationInfo app:pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)){
+                Intent launch=pm.getLaunchIntentForPackage(app.packageName);if(launch==null)continue;
+                String label=pm.getApplicationLabel(app).toString();
+                String candidate=normalizeAppName(label);
+                String pkg=normalizeAppName(app.packageName.substring(app.packageName.lastIndexOf('.')+1));
+                int score=0;
+                if(candidate.equals(wanted)||pkg.equals(wanted))score=100;
+                else if(candidate.contains(wanted)||wanted.contains(candidate)||pkg.contains(wanted)||wanted.contains(pkg))score=70;
+                if(app.packageName.equals("com.google.android.youtube")&&wanted.equals("youtube"))score=120;
+                if(app.packageName.equals("com.zhiliaoapp.musically")&&wanted.equals("tiktok"))score=120;
+                if(score>bestScore){bestScore=score;best=app;}
+            }
+            if(best==null||bestScore<60){speakNative("Не нашёл установленное приложение: "+requestedName,1f,1f,1f);return false;}
+            try{Intent launch=pm.getLaunchIntentForPackage(best.packageName);launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(launch);return true;}
+            catch(Exception e){android.util.Log.e("JarvisApps","Cannot launch "+best.packageName,e);speakNative("Не удалось открыть приложение.",1f,1f,1f);return false;}
+        }
         @JavascriptInterface public void openSherlockNumber(String value){
             runOnUiThread(()->{
                 String digits=value==null?"":value.replaceAll("\\D","");
@@ -122,6 +159,9 @@ public class MainActivity extends Activity {
             stopService(new Intent(MainActivity.this,AlwaysOnVoiceService.class));
             if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false)",null);
         });}
+    }
+    private String normalizeAppName(String value){
+        return value.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
     }
     private void speakNative(String text,float rate,float pitch,float volume){
         if(text==null||text.trim().isEmpty())return;
