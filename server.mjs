@@ -85,6 +85,37 @@ const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помо�
 
 function decodeHtml(value=''){return value.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');}
 function stripHtml(value=''){return decodeHtml(value.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')).trim();}
+
+function russianNumber(n, feminine = false) {
+  const units = feminine
+    ? ['ноль','одна','две','три','четыре','пять','шесть','семь','восемь','девять']
+    : ['ноль','один','два','три','четыре','пять','шесть','семь','восемь','девять'];
+  const teens = ['десять','одиннадцать','двенадцать','тринадцать','четырнадцать','пятнадцать','шестнадцать','семнадцать','восемнадцать','девятнадцать'];
+  const tens = ['','','двадцать','тридцать','сорок','пятьдесят'];
+  if (n < 10) return units[n];
+  if (n < 20) return teens[n - 10];
+  return tens[Math.floor(n / 10)] + (n % 10 ? ' ' + units[n % 10] : '');
+}
+function formatRussianTime(timeZone) {
+  const parts = new Intl.DateTimeFormat('ru-RU', {
+    timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date());
+  const hour24 = Number(parts.find(x => x.type === 'hour').value);
+  const minute = Number(parts.find(x => x.type === 'minute').value);
+  const hour12 = hour24 % 12 || 12;
+  const period = hour24 < 4 || hour24 === 23 ? 'ночи'
+    : hour24 < 12 ? 'утра'
+    : hour24 < 17 ? 'дня' : 'вечера';
+  const hourWord = hour12 === 1 ? 'час' : hour12 < 5 ? 'часа' : 'часов';
+  let result = 'Сейчас ' + russianNumber(hour12) + ' ' + hourWord + ' ' + period;
+  if (minute > 0) {
+    const minuteWord = minute % 10 === 1 && minute !== 11 ? 'минута'
+      : minute % 10 >= 2 && minute % 10 <= 4 && (minute < 12 || minute > 14) ? 'минуты' : 'минут';
+    result += ' и ' + russianNumber(minute, true) + ' ' + minuteWord;
+  }
+  return result + '.';
+}
+
 async function weatherWebsiteFallback(city) {
   const query = 'погода ' + city + ' сейчас температура ощущается влажность ветер';
   const results = await searchWeb(query);
@@ -210,14 +241,14 @@ const server = http.createServer(async (req,res) => {
         || /\b(?:ор(?:[её]л|л)(?:е|а|у|ом)?|москв|амстердам|лондон|берлин|париж|рим|казан|питер|санкт-петербург|новосибирск|екатеринбург|сочи|краснодар|токио|дубай|нью-йорк)\b/i.test(normalized);
       // Oryol is always on Moscow time (UTC+3); no geocoding is needed for time-only requests.
       if (asksTime && !asksWeather && isOryol) {
-        const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
+        const localTime = formatRussianTime('Europe/Moscow');
         return send(res,200,{answer:'В Орле сейчас ' + localTime + ' (московское время, UTC+3).',source:'live-time',timeZone:'Europe/Moscow'});
       }
       if (asksTime && !asksWeather && !explicitCity) {
         const requestedZone = typeof parsed.deviceTimeZone === 'string' ? parsed.deviceTimeZone : '';
         let zone = 'Europe/Moscow';
         try { if (requestedZone && new Intl.DateTimeFormat('ru-RU',{timeZone:requestedZone}).resolvedOptions().timeZone) zone=requestedZone; } catch {}
-        const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:zone,hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
+        const localTime = formatRussianTime(zone);
         return send(res,200,{answer:'По местному времени телефона сейчас ' + localTime + '.',source:'live-time',timeZone:zone});
       }
       try {
@@ -227,7 +258,7 @@ const server = http.createServer(async (req,res) => {
         const place = (geo.results||[]).find(x=>/Ор[её]л/i.test(x.name||'')&&x.country_code==='RU') || geo.results?.[0];
         if (!place) { const fallback=await weatherWebsiteFallback(city); if(fallback) return send(res,200,fallback); return send(res,200,{answer:'Не смог найти город «' + city + '» ни в погодном сервисе, ни на сайтах. Назовите город ещё раз, пожалуйста.'}); }
         const parts = [];
-        const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:place.timezone,hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
+        const localTime = formatRussianTime(place.timezone);
         if (asksTime) parts.push('В городе ' + place.name + ' сейчас ' + localTime + '.');
         if (asksWeather) {
           const wxRes = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto', {signal:AbortSignal.timeout(9000)});
