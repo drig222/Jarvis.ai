@@ -7,7 +7,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const key = process.env.OPENROUTER_API_KEY;
 const model = process.env.OPENROUTER_MODEL || 'openrouter/free';
-const prompt = 'Ты — J.A.R.V.I.S., персональный голосовой ИИ-помощник. Отвечай естественно, кратко и преимущественно по-русски. Не представляйся заново в каждом ответе. Понимай опечатки и ошибки распознавания речи. Обращайся «сэр» умеренно. Не утверждай, что выполнил действия на телефоне, если этого не сделал.';
+const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помощник и опытный программист. Отвечай естественно и преимущественно по-русски. Не представляйся заново в каждом ответе. Обращайся «сэр» умеренно. ВАЖНО: понимай сообщения с опечатками, пропущенными буквами, ошибками клавиатуры и неточностями распознавания речи; восстанавливай наиболее вероятный смысл по контексту. Не говори «не распознаю» и не отказывайся только из-за опечатки. Если смысл запроса в целом ясен — сразу выполняй его. Если есть несколько существенно разных трактовок — задай один короткий уточняющий вопрос. Запросы вроде «создай код игры», «напиши игру», «сделай сайт», «напиши программу» — полноценные задания по программированию: предложи разумные значения по умолчанию и выдай конкретный рабочий код с указанием имени файла и способа запуска. Для игр по умолчанию делай простую запускаемую HTML/CSS/JavaScript-версию в одном файле, если пользователь не указал платформу или язык. Не заменяй код общими советами и не утверждай, что запускал или проверил код, если этого не делал. Для больших проектов сначала дай рабочий минимальный вариант, затем объясни, как расширить его.';
 
 const send = (res, status, data, type='application/json; charset=utf-8') => {
   res.writeHead(status, {'Content-Type': type, 'Cache-Control':'no-store'});
@@ -95,8 +95,8 @@ const server = http.createServer(async (req,res) => {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.35,max_tokens:800}),
-        signal:AbortSignal.timeout(25000)
+        body:JSON.stringify({model,messages,temperature:0.25,max_tokens:2200}),
+        signal:AbortSignal.timeout(45000)
       });
       const data=await upstream.json().catch(()=>({}));
       if (!upstream.ok) { console.error('AI provider request failed:', upstream.status, data?.error?.message || 'unknown error'); return send(res,502,{error:'Не удалось получить ответ. Система временно перегружена — попробуйте ещё раз, сэр.'}); }
