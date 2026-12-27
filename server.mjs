@@ -236,7 +236,7 @@ const server = http.createServer(async (req,res) => {
     if (asksWeather || asksTime) {
       // Russian declensions of Орёл: Орёл, Орле, Орла, Орлу, Орлом.
       const isOryol = /(^|[^а-яё])ор(?:[её]л|л)(?:е|а|у|ом)?(?=$|[^а-яё])/i.test(normalized);
-      const city = isOryol ? 'Орёл, Россия' : extractCity(message).replace(/\s*\([^)]*\)/g,'').trim();
+      const city = isOryol ? 'Орёл' : extractCity(message).replace(/\s*\([^)]*\)/g,'').trim();
       const explicitCity = /\b(?:в|во|городе|для)\s+[а-яёa-z]/i.test(normalized)
         || /\b(?:ор(?:[её]л|л)(?:е|а|у|ом)?|москв|амстердам|лондон|берлин|париж|рим|казан|питер|санкт-петербург|новосибирск|екатеринбург|сочи|краснодар|токио|дубай|нью-йорк)\b/i.test(normalized);
       // Oryol is always on Moscow time (UTC+3); no geocoding is needed for time-only requests.
