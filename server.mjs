@@ -7,7 +7,7 @@ const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
 const key = process.env.OPENROUTER_API_KEY;
 const model = process.env.OPENROUTER_MODEL || 'openrouter/free';
-const prompt = 'Ты — J.A.R.V.I.S., персональный голосовой ИИ-помощник. Всегда представляйся J.A.R.V.I.S., отвечай естественно и преимущественно по-русски. Понимай опечатки и ошибки распознавания речи. Обращайся «сэр» умеренно. Не утверждай, что выполнил действия на телефоне, если этого не сделал.';
+const prompt = 'Ты — J.A.R.V.I.S., персональный голосовой ИИ-помощник. Отвечай естественно, кратко и преимущественно по-русски. Не представляйся заново в каждом ответе. Понимай опечатки и ошибки распознавания речи. Обращайся «сэр» умеренно. Не утверждай, что выполнил действия на телефоне, если этого не сделал.';
 
 const send = (res, status, data, type='application/json; charset=utf-8') => {
   res.writeHead(status, {'Content-Type': type, 'Cache-Control':'no-store'});
@@ -30,16 +30,46 @@ const server = http.createServer(async (req,res) => {
     let parsed; try { parsed=JSON.parse(body || '{}'); } catch { return send(res,400,{error:'Некорректный JSON.'}); }
     const message = typeof parsed.message === 'string' ? parsed.message.trim() : '';
     if (!message) return send(res,400,{error:'Пустое сообщение.'});
+    // Быстрые локальные ответы на вопросы о времени и погоде — без ожидания LLM.
+    const normalized = message.toLocaleLowerCase('ru-RU');
+    const asksWeather = /(погод|температур|дожд|снег|ветер|прогноз)/i.test(normalized);
+    const asksTime = /(который час|сколько времени|местное время|время сейчас)/i.test(normalized);
+    if (asksWeather || asksTime) {
+      let city = message
+        .replace(/^(.*?)(погод[ауы]?|температур[ауы]?|дожд[ья]?|снег|ветер|прогноз|который час|сколько времени|местное время|время сейчас)/i, '')
+        .replace(/^(в|во|для|по)\\s+/i, '').replace(/[?!.]/g, '').trim();
+      city = city.replace(/^(сейчас|сегодня|завтра)\\s+/i, '').trim();
+      if (!city || city.length > 80) city = 'Frankfurt';
+      try {
+        const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=1&language=ru&format=json', {signal:AbortSignal.timeout(9000)});
+        const geo = await geoRes.json();
+        const place = geo.results?.[0];
+        if (!place) return send(res,200,{answer:'Не смог найти этот город. Назовите город ещё раз, пожалуйста.'});
+        const parts = [];
+        const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:place.timezone,hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
+        if (asksTime) parts.push('В ' + place.name + ' сейчас ' + localTime + '.');
+        if (asksWeather) {
+          const wxRes = await fetch('https://api.open-meteo.com/v1/forecast?latitude=' + place.latitude + '&longitude=' + place.longitude + '&current=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto', {signal:AbortSignal.timeout(9000)});
+          const wx = await wxRes.json();
+          const c = wx.current;
+          const descriptions = {0:'ясно',1:'преимущественно ясно',2:'переменная облачность',3:'пасмурно',45:'туман',48:'изморозь',51:'небольшая морось',53:'морось',55:'сильная морось',61:'небольшой дождь',63:'дождь',65:'сильный дождь',71:'небольшой снег',73:'снег',75:'сильный снег',80:'ливень',81:'сильные ливни',82:'очень сильные ливни',95:'гроза',96:'гроза с градом',99:'сильная гроза с градом'};
+          parts.push('Погода в ' + place.name + ': ' + (descriptions[c.weather_code] || 'условия переменчивые') + ', температура ' + Math.round(c.temperature_2m) + '°C, ощущается как ' + Math.round(c.apparent_temperature) + '°C, влажность ' + c.relative_humidity_2m + '%, ветер ' + Math.round(c.wind_speed_10m) + ' км/ч.');
+        }
+        return send(res,200,{answer:parts.join(' ')});
+      } catch {
+        return send(res,502,{error:'Не удалось получить данные о времени или погоде. Попробуйте ещё раз.'});
+      }
+    }
     const messages=[{role:'system',content:prompt}];
-    for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-12):[]))
+    for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
         messages.push({role:item.role,content:item.content.slice(0,4000)});
-    messages.push({role:'user',content:message.slice(0,4000)});
+    messages.push({role:'user',content:message.slice(0,3000)});
     try {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.7})
+        body:JSON.stringify({model,messages,temperature:0.5,max_tokens:500}),\n        signal:AbortSignal.timeout(25000)
       });
       const data=await upstream.json().catch(()=>({}));
       if (!upstream.ok) return send(res,502,{error:'Ошибка OpenRouter: '+(data?.error?.message || upstream.status)});
