@@ -102,7 +102,20 @@ const server = http.createServer(async (req,res) => {
       if (!upstream.ok) return send(res,502,{error:'Ошибка OpenRouter: '+(data?.error?.message || upstream.status)});
       const answer=data.choices?.[0]?.message?.content;
       const textAnswer=typeof answer==='string'?answer:Array.isArray(answer)?answer.map(p=>p.text||'').join('\n'):'';
-      if (!textAnswer.trim()) return send(res,502,{error:'OpenRouter не вернул текстовый ответ.'});
+      if (!textAnswer.trim()) {
+        const choice = data?.choices?.[0] || {};
+        const msg = choice?.message || {};
+        const details = {
+          finish_reason: choice?.finish_reason || null,
+          response_model: data?.model || model,
+          has_error: Boolean(data?.error),
+          error_message: typeof data?.error?.message === 'string' ? data.error.message.slice(0,240) : null,
+          message_fields: Object.keys(msg).filter(k => !['content','reasoning','reasoning_details'].includes(k)).slice(0,12),
+          usage: data?.usage ? {completion_tokens:data.usage.completion_tokens, prompt_tokens:data.usage.prompt_tokens} : null
+        };
+        console.error('OpenRouter returned no text:', JSON.stringify(details));
+        return send(res,502,{error:'Модель OpenRouter вернула пустой ответ. Причина: ' + (details.error_message || details.finish_reason || 'пустое поле content') + '. Попробуйте ещё раз.'});
+      }
       return send(res,200,{answer:textAnswer.trim()});
     } catch {
       return send(res,502,{error:'Не удалось связаться с сервисом OpenRouter.'});
