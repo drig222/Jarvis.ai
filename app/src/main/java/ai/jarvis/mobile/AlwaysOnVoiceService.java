@@ -245,15 +245,23 @@ public class AlwaysOnVoiceService extends Service {
                     if(phraseHandled)return;
                     ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String chosen=(a!=null&&!a.isEmpty())?a.get(0):lastPartialTranscript;
-                    // If confidence scores are unavailable, prefer the fullest complete phrase
-                    // rather than blindly taking the first (sometimes prematurely truncated) hypothesis.
-                    if(a!=null&&!a.isEmpty())for(String candidate:a){if(candidate!=null&&candidate.trim().length()>chosen.trim().length())chosen=candidate;}
-                    // Prefer the provider's highest-confidence complete hypothesis.
+                    // Keep the most complete transcript: providers sometimes return a short
+                    // high-confidence fragment that drops the beginning of the spoken sentence.
+                    if(a!=null)for(String candidate:a){
+                        if(candidate!=null&&candidate.trim().length()>chosen.trim().length())chosen=candidate;
+                    }
+                    if(lastPartialTranscript!=null&&lastPartialTranscript.trim().length()>chosen.trim().length())
+                        chosen=lastPartialTranscript.trim();
+                    // Use confidence only to break ties between equally complete hypotheses.
                     float[] confidence=b.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
                     if(a!=null&&confidence!=null&&confidence.length==a.size()){
-                        int best=0;
-                        for(int n=1;n<confidence.length;n++)if(confidence[n]>confidence[best])best=n;
-                        chosen=a.get(best);
+                        int best=-1;
+                        for(int n=0;n<a.size();n++){
+                            String candidate=a.get(n);
+                            if(candidate!=null&&candidate.trim().length()==chosen.trim().length()
+                                &&(best<0||confidence[n]>confidence[best]))best=n;
+                        }
+                        if(best>=0)chosen=a.get(best);
                     }
                     // During wake-word activation, never lose the candidate containing the wake word.
                     if(a!=null)for(String candidate:a){if(hasWakeWord(candidate)){chosen=candidate;break;}}
@@ -286,9 +294,8 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             ArrayList<String> speechHints=new ArrayList<>(Arrays.asList("Джарвис","Джарвес","пожалуйста","объясни","расскажи","найди","открой","позвони","включи","выключи","сколько","почему","как работает","помоги","повтори","остановись"));
             i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,2500);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,2400);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1700);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1600);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1000);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
