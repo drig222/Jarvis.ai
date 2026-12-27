@@ -7,6 +7,7 @@ import android.content.pm.PackageManager;
 import android.Manifest;
 import android.provider.ContactsContract;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.content.pm.ServiceInfo;
 import android.os.*;
 import android.speech.*;
@@ -32,7 +33,6 @@ public class AlwaysOnVoiceService extends Service {
     private final Runnable ttsInitTimeout=()->{if(!ttsReady){notifyStatus("Основной голос не отвечает. Переключаюсь на другой установленный движок…");tryNextTtsEngine();}};
     private final JSONArray chatHistory=new JSONArray();
     private final ArrayList<PhoneMatch> pendingCallMatches=new ArrayList<>();
-    private final Runnable commandTimeout=()->{if(awaitingCommand){awaitingCommand=false;say("Время ожидания команды истекло, сэр.");}};
     private final Handler handler=new Handler(Looper.getMainLooper());
 
     @Override public void onCreate(){
@@ -73,7 +73,7 @@ public class AlwaysOnVoiceService extends Service {
                 if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
-                    @Override public void onDone(String id){handler.post(()->{speaking=false;awaitingCommand=true;handler.removeCallbacks(commandTimeout);handler.postDelayed(commandTimeout,30000);notifyStatus("Слушаю продолжение разговора ещё 30 секунд.");restart();});}
+                    @Override public void onDone(String id){handler.post(()->{speaking=false;awaitingCommand=true;notifyStatus("Слушаю вас. Можно продолжать разговор без слова «Джарвис».");restart();});}
                     @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Голосовой движок не смог произнести ответ.");restart();});}
                 });
                 ttsReady=true;
@@ -104,7 +104,7 @@ public class AlwaysOnVoiceService extends Service {
         return START_STICKY;
     }
     private void createChannel(){
-        if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"J.A.R.V.I.S. — голосовой режим",NotificationManager.IMPORTANCE_LOW);ch.setDescription("Постоянное голосовое прослушивание по вашей команде");getSystemService(NotificationManager.class).createNotificationChannel(ch);}
+        if(Build.VERSION.SDK_INT>=26){NotificationChannel ch=new NotificationChannel(CHANNEL,"J.A.R.V.I.S. — голосовой режим",NotificationManager.IMPORTANCE_LOW);ch.setDescription("Постоянное голосовое прослушивание по вашей команде");ch.setSound(null,null);ch.enableVibration(false);ch.enableLights(false);getSystemService(NotificationManager.class).createNotificationChannel(ch);}
     }
     private Notification buildNotification(){return buildNotification("Скажите «Джарвис» и затем команду.");}
     private Notification buildNotification(String status){
@@ -149,8 +149,15 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1500);
             i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,900);
-            notifyStatus("Готов слушать. Скажите «Джарвис».");
+            notifyStatus(awaitingCommand?"Слушаю продолжение разговора…":"Готов слушать. Скажите «Джарвис».");
+            // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
+            AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
+            int systemVolume=audio.getStreamVolume(AudioManager.STREAM_SYSTEM);
+            if(systemVolume>0)audio.setStreamVolume(AudioManager.STREAM_SYSTEM,0,0);
             recognizer.startListening(i);
+            if(systemVolume>0)handler.postDelayed(()->{
+                try{audio.setStreamVolume(AudioManager.STREAM_SYSTEM,systemVolume,0);}catch(Exception ignored){}
+            },900);
         }catch(Exception e){Log.e(TAG,"recognition start failed",e);handler.postDelayed(this::startRecognition,2500);}
     }
     private void handlePhrase(String phrase){
@@ -168,18 +175,18 @@ public class AlwaysOnVoiceService extends Service {
         String command;
         if(at>=0){
             awaitingCommand=false;
-            handler.removeCallbacks(commandTimeout);
+            
             command=p.substring(Math.min(p.length(),at+(at==en?6:7))).trim();
             command=command.replaceFirst("^[,.:;\\s]+","");
         } else if(awaitingCommand){
             awaitingCommand=false;
-            handler.removeCallbacks(commandTimeout);
+            
             command=p;
         } else {restart();return;}
         if(command.isEmpty()){
             awaitingCommand=true;
-            handler.removeCallbacks(commandTimeout);
-            handler.postDelayed(commandTimeout,12000);
+            
+            
             say("Слушаю команду, сэр.");
             return;
         }
