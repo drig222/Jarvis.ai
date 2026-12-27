@@ -165,10 +165,12 @@ const server = http.createServer(async (req,res) => {
     }
 
     if (!key) return send(res,503,{error:'Не настроен ключ OpenRouter. Добавьте OPENROUTER_API_KEY в переменные окружения Render.'});
-    if (Date.now() < freeModelRateLimitedUntil && !imageData && parsed.research !== true)
+    const capabilityQuestion = /(?:можешь|умеешь|способен|есть ли у тебя|у тебя есть).{0,90}(?:искать|поиск|интернет|сайт|источник)|(?:искать|поиск).{0,90}(?:конкретн\w* сайт|разн\w* сайт|интернет|источник)|доступ.{0,50}интернет/i.test(normalized);
+    const wantsWebSearch = parsed.research===true || /(?:найди|найти|поищи|поищите|поиск(?:ай)?|ищи|искать информацию|найди информацию|поищи информацию|информаци[юя].{0,80}(?:сайт|интернет|источник)|по конкретн\w* сайт|по разн\w* сайт|на конкретн\w* сайт|на разных сайтах|в интернете|в сети|последни[ея] новост|актуальн\w* (?:данн|информац)|источники|сравни.{0,40}сайт)/i.test(normalized) && !capabilityQuestion;
+    if (Date.now() < freeModelRateLimitedUntil && !imageData && !wantsWebSearch && parsed.research !== true)
       return send(res,200,{answer:offlineFallback(message),source:'offline-fallback'});
-
-    const wantsWebSearch = parsed.research===true || /(?:найди|найти|поищи|поищите|поиск(?:ай)?|ищи|информаци[юя].*(?:сайт|интернет|источник)|в интернете|в сети|на разных сайтах|последни[ея] новост|актуальн\w* (?:данн|информац)|источники|сравни.*сайт)/i.test(normalized);
+    if (capabilityQuestion && !wantsWebSearch)
+      return send(res,200,{answer:'Да, сэр. J.A.R.V.I.S. может искать информацию в интернете через сервер: проверять результаты DuckDuckGo и Bing, а также русскую Википедию. Назовите тему или сайт и скажите «Найди информацию…». Для поиска нужно подключение к интернету.',source:'web-search-capability'});
     let webSources=[];
     if(wantsWebSearch){
       try{webSources=await searchWeb(message);}
