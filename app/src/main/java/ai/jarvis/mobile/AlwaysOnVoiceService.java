@@ -99,7 +99,7 @@ public class AlwaysOnVoiceService extends Service {
             try(OutputStream os=c.getOutputStream()){os.write(body.toString().getBytes(StandardCharsets.UTF_8));}
             int status=c.getResponseCode();
             InputStream in=status>=200&&status<300?c.getInputStream():c.getErrorStream();
-            String raw=new String(in.readAllBytes(),StandardCharsets.UTF_8);
+            ByteArrayOutputStream buffer=new ByteArrayOutputStream();byte[] chunk=new byte[8192];int count;while((count=in.read(chunk))!=-1)buffer.write(chunk,0,count);String raw=buffer.toString("UTF-8");
             if(!raw.isEmpty()&&raw.trim().startsWith("{")) answer=new JSONObject(raw).optString("answer",new JSONObject(raw).optString("error","Не удалось получить ответ."));
             else {
                 StringBuilder out=new StringBuilder();
