@@ -61,8 +61,8 @@ async function searchWeb(query){
  const html=await response.text(), results=[];
  const pattern=/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<(?:a|div)[^>]*class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div)>/gi;
  for(const match of html.matchAll(pattern)){
-   let link=decodeHtml(match[1]);try{const parsed=new URL(link,'https://duckduckgo.com');const redirect=parsed.searchParams.get('uddg');if(redirect)link=decodeURIComponent(redirect);else if(!/^https?:\\/\\//i.test(link))continue;}catch{continue}
-   if(!/^https?:\\/\\//i.test(link))continue;
+   let link=decodeHtml(match[1]);try{const parsed=new URL(link,'https://duckduckgo.com');const redirect=parsed.searchParams.get('uddg');if(redirect)link=decodeURIComponent(redirect);else if(!/^https?:\/\//i.test(link))continue;}catch{continue}
+   if(!/^https?:\/\//i.test(link))continue;
    const title=stripHtml(match[2]),snippet=stripHtml(match[3]);
    if(title&&snippet&&!results.some(x=>x.url===link))results.push({title,url:link,snippet});
    if(results.length>=5)break;
