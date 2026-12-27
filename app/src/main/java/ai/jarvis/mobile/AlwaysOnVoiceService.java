@@ -199,35 +199,27 @@ public class AlwaysOnVoiceService extends Service {
         }catch(Exception e){Log.e(TAG,"recognition start failed",e);handler.postDelayed(this::startRecognition,2500);}
     }
     private void handlePhrase(String phrase){
-        String p=phrase==null?"":phrase.trim();
-        String low=p.toLowerCase(new Locale("ru","RU")).replace("ё","е");
+        String command=phrase==null?"":phrase.trim();
+        if(command.isEmpty()){restart();return;}
+        String low=command.toLowerCase(new Locale("ru","RU")).replace("ё","е");
         if(!pendingCallMatches.isEmpty()){
             String choice=low.replaceAll("[^\\p{L}\\p{N} ]","").trim();
             int number=(choice.contains("втор")||choice.equals("2"))?1:(choice.contains("трет")||choice.equals("3"))?2:(choice.contains("перв")||choice.equals("1"))?0:-1;
             if(number>=0&&number<pendingCallMatches.size()){PhoneMatch selected=pendingCallMatches.get(number);pendingCallMatches.clear();placeCall(selected);return;}
             if(choice.contains("отмена")||choice.contains("не надо")){pendingCallMatches.clear();say("Звонок отменён, сэр.");return;}
         }
-        int wakeEnd=findWakeWordEnd(low);
-        String command;
-        if(wakeEnd>=0){
-            awaitingCommand=false;
-            command=p.substring(Math.min(p.length(),wakeEnd)).trim();
-            command=command.replaceFirst("^[,.:;\\s]+","");
-        } else if(awaitingCommand){
-            awaitingCommand=false;
-            
-            command=p;
-        } else {restart();return;}
-        if(command.isEmpty()){
-            awaitingCommand=true;
-            
-            
-            say("Слушаю команду, сэр.");
+        // Always-on conversational mode: every recognized utterance is a command.
+        // No wake word and no separate second utterance are required.
+        awaitingCommand=false;
+        if(command.matches("(?i)^(джарвис|jarvis)[.!?, ]*$")){
+            say("Я слушаю, сэр. Говорите.");
             return;
         }
+        command=command.replaceFirst("(?i)^(джарвис|джарвес|джервис|жарвис|jarvis)[,.:;\\s]+","");
+        if(command.trim().isEmpty()){restart();return;}
         if(handleCallCommand(command))return;
         final String text=command;
-        notifyStatus("Команда распознана. Обрабатываю…");
+        notifyStatus("Распознано: "+text+". Отправляю запрос…");
         new Thread(()->askServer(text)).start();
     }
     private boolean hasWakeWord(String phrase){return findWakeWordEnd(phrase==null?"":phrase.toLowerCase(new Locale("ru","RU")).replace("ё","е"))>=0;}
