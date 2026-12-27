@@ -169,12 +169,11 @@ public class AlwaysOnVoiceService extends Service {
             if(number>=0&&number<pendingCallMatches.size()){PhoneMatch selected=pendingCallMatches.get(number);pendingCallMatches.clear();placeCall(selected);return;}
             if(choice.contains("отмена")||choice.contains("не надо")){pendingCallMatches.clear();say("Звонок отменён, сэр.");return;}
         }
-        int at=findWakeWord(low);
+        int wakeEnd=findWakeWordEnd(low);
         String command;
-        if(at>=0){
+        if(wakeEnd>=0){
             awaitingCommand=false;
-            
-            command=p.substring(Math.min(p.length(),at+(low.startsWith("jarvis",at)?6:7))).trim();
+            command=p.substring(Math.min(p.length(),wakeEnd)).trim();
             command=command.replaceFirst("^[,.:;\\s]+","");
         } else if(awaitingCommand){
             awaitingCommand=false;
@@ -193,12 +192,34 @@ public class AlwaysOnVoiceService extends Service {
         notifyStatus("Команда распознана. Обрабатываю…");
         new Thread(()->askServer(text)).start();
     }
-    private boolean hasWakeWord(String phrase){return findWakeWord(phrase==null?"":phrase.toLowerCase(new Locale("ru","RU")).replace("ё","е"))>=0;}
-    private int findWakeWord(String phrase){
-        String[] wakeWords={"джарвис","джарвес","джервис","jarvis"};
-        int best=-1;
-        for(String word:wakeWords){int found=phrase.indexOf(word);if(found>=0&&(best<0||found<best))best=found;}
-        return best;
+    private boolean hasWakeWord(String phrase){return findWakeWordEnd(phrase==null?"":phrase.toLowerCase(new Locale("ru","RU")).replace("ё","е"))>=0;}
+    private int findWakeWordEnd(String phrase){
+        String[] wakeWords={"джарвис","джарвес","джервис","жарвис","жарвес","джарвиз","джарвус","jarvis"};
+        int offset=0;
+        for(String token:phrase.split("\\s+")){
+            String clean=token.replaceAll("^[^\\p{L}]+|[^\\p{L}]+$","");
+            if(clean.isEmpty()){offset+=token.length()+1;continue;}
+            for(String wake:wakeWords){
+                if(clean.equals(wake)||editDistanceAtMostOne(clean,wake)){
+                    return offset+token.length();
+                }
+            }
+            offset+=token.length()+1;
+        }
+        return -1;
+    }
+    private int editDistanceAtMostOne(String a,String b){
+        if(Math.abs(a.length()-b.length())>1)return 2;
+        int i=0,j=0,errors=0;
+        while(i<a.length()&&j<b.length()){
+            if(a.charAt(i)==b.charAt(j)){i++;j++;continue;}
+            if(++errors>1)return errors;
+            if(a.length()>b.length())i++;
+            else if(b.length()>a.length())j++;
+            else {i++;j++;}
+        }
+        if(i<a.length()||j<b.length())errors++;
+        return errors;
     }
     private static class PhoneMatch {
         final String name,number;
