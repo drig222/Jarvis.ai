@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     private boolean startVoiceAfterPermission=false;
     private boolean startVoiceAfterCallPermission=false;
     private boolean startVoiceAfterNotificationPermission=false;
+    private String pendingCallContact=null;
     private TextToSpeech nativeTts;
     private boolean nativeTtsReady=false;
     private String pendingNativeSpeech=null;
@@ -136,6 +137,18 @@ public class MainActivity extends Activity {
             try{Intent launch=pm.getLaunchIntentForPackage(best.packageName);launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(launch);return true;}
             catch(Exception e){android.util.Log.e("JarvisApps","Cannot launch "+best.packageName,e);speakNative("Не удалось открыть приложение.",1f,1f,1f);return false;}
         }
+        @JavascriptInterface public void callContact(String name){
+            runOnUiThread(()->{
+                if(name==null||name.trim().isEmpty())return;
+                if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                   checkSelfPermission(android.Manifest.permission.CALL_PHONE)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                    pendingCallContact=name.trim();
+                    requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS,android.Manifest.permission.CALL_PHONE},CALL_PERMISSION_REQUEST);
+                    return;
+                }
+                performContactCall(name.trim());
+            });
+        }
         @JavascriptInterface public void openSherlockNumber(String value){
             runOnUiThread(()->{
                 String digits=value==null?"":value.replaceAll("\\D","");
@@ -159,6 +172,23 @@ public class MainActivity extends Activity {
             stopService(new Intent(MainActivity.this,AlwaysOnVoiceService.class));
             if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false)",null);
         });}
+    }
+    private void performContactCall(String name){
+        try{
+            Uri lookup=android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI;
+            Uri queryUri=lookup.buildUpon().appendPath(Uri.encode(name)).build();
+            android.database.Cursor cursor=getContentResolver().query(queryUri,
+                new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER},
+                null,null,null);
+            String number=null;String matchedName=null;
+            if(cursor!=null){try{if(cursor.moveToFirst()){matchedName=cursor.getString(0);number=cursor.getString(1);}}finally{cursor.close();}}
+            if(number==null||number.trim().isEmpty()){
+                speakNative("Не нашёл контакт "+name+". Проверьте имя в телефонной книге.",1f,1f,1f);return;
+            }
+            Intent call=new Intent(Intent.ACTION_CALL,Uri.parse("tel:"+Uri.encode(number)));
+            startActivity(call);
+        }catch(SecurityException e){speakNative("Нет разрешения на звонки. Разрешите доступ к контактам и телефону.",1f,1f,1f);}
+        catch(Exception e){android.util.Log.e("JarvisContacts","Contact call failed",e);speakNative("Не удалось позвонить контакту.",1f,1f,1f);}
     }
     private String normalizeAppName(String value){
         return value.toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
@@ -237,9 +267,13 @@ public class MainActivity extends Activity {
         if(requestCode==CALL_PERMISSION_REQUEST){
             boolean contactsGranted=checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==android.content.pm.PackageManager.PERMISSION_GRANTED;
             boolean callGranted=checkSelfPermission(android.Manifest.permission.CALL_PHONE)==android.content.pm.PackageManager.PERMISSION_GRANTED;
-            startVoiceAfterCallPermission=false;
-            if(contactsGranted&&callGranted)requestNotificationPermissionThenStart();
-            else showVoiceStartError("Для голосовых звонков JARVIS нужны разрешения «Контакты» и «Телефон». Разрешите их в настройках приложения.");
+            if(contactsGranted&&callGranted){
+                if(pendingCallContact!=null){String name=pendingCallContact;pendingCallContact=null;performContactCall(name);}
+                else if(startVoiceAfterCallPermission){startVoiceAfterCallPermission=false;requestNotificationPermissionThenStart();}
+            }else{
+                pendingCallContact=null;startVoiceAfterCallPermission=false;
+                speakNative("Для звонков нужны разрешения Контакты и Телефон.",1f,1f,1f);
+            }
             return;
         }
         if(requestCode==NOTIFICATION_PERMISSION_REQUEST){
