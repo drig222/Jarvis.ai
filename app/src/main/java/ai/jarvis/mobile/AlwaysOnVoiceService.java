@@ -481,6 +481,22 @@ public class AlwaysOnVoiceService extends Service {
             // variants, then inspect launcher activities and their visible labels.
             if(tikTok){
                 String[] candidates={"com.zhiliaoapp.musically","com.ss.android.ugc.trill","com.zhiliaoapp.musically.go","com.ss.android.ugc.trill.go","com.zhiliaoapp.musically.m"};
+                // Try TikTok native Android URI scheme, bypassing package enumeration.
+                for(String candidate:candidates){
+                    try{
+                        Intent deepLink=new Intent(Intent.ACTION_VIEW,Uri.parse("snssdk1233://"));
+                        deepLink.setPackage(candidate);
+                        deepLink.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(deepLink);
+                        say("Открываю TikTok, сэр.");
+                        Log.i(TAG,"TikTok opened through native URI scheme: "+candidate);
+                        return true;
+                    }catch(android.content.ActivityNotFoundException ignored){
+                        Log.d(TAG,"TikTok URI scheme not available for "+candidate);
+                    }catch(Exception launchError){
+                        Log.w(TAG,"TikTok URI launch failed for "+candidate,launchError);
+                    }
+                }
                 // Try package-scoped launch intents before discovery APIs, which Android may filter.
                 for(String candidate:candidates){
                     try{
