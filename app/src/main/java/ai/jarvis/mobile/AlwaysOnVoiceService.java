@@ -136,7 +136,7 @@ public class AlwaysOnVoiceService extends Service {
                     else if(e==SpeechRecognizer.ERROR_NETWORK||e==SpeechRecognizer.ERROR_NETWORK_TIMEOUT)notifyStatus("Нет связи с распознаванием речи. Повторяю попытку…");
                     if(running&&!speaking)handler.postDelayed(AlwaysOnVoiceService.this::startRecognition,1300);
                 }
-                public void onResults(Bundle b){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty())handlePhrase(a.get(0));else restart();}
+                public void onResults(Bundle b){ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(a!=null&&!a.isEmpty()){String chosen=a.get(0);for(String candidate:a){if(hasWakeWord(candidate)){chosen=candidate;break;}}Log.i(TAG,"Recognized: "+chosen);notifyStatus("Распознано: "+chosen);handlePhrase(chosen);}else restart();}
                 public void onPartialResults(Bundle b){}
                 public void onEvent(int t,Bundle p){}
             });
@@ -169,9 +169,7 @@ public class AlwaysOnVoiceService extends Service {
             if(number>=0&&number<pendingCallMatches.size()){PhoneMatch selected=pendingCallMatches.get(number);pendingCallMatches.clear();placeCall(selected);return;}
             if(choice.contains("отмена")||choice.contains("не надо")){pendingCallMatches.clear();say("Звонок отменён, сэр.");return;}
         }
-        int at=low.indexOf("джарвис");
-        int en=low.indexOf("jarvis");
-        if(at<0 || (en>=0&&en<at))at=en;
+        int at=findWakeWord(low);
         String command;
         if(at>=0){
             awaitingCommand=false;
@@ -194,6 +192,13 @@ public class AlwaysOnVoiceService extends Service {
         final String text=command;
         notifyStatus("Команда распознана. Обрабатываю…");
         new Thread(()->askServer(text)).start();
+    }
+    private boolean hasWakeWord(String phrase){return findWakeWord(phrase==null?"":phrase.toLowerCase(new Locale("ru","RU")).replace("ё","е"))>=0;}
+    private int findWakeWord(String phrase){
+        String[] wakeWords={"джарвис","джарвес","джервис","jarvis"};
+        int best=-1;
+        for(String word:wakeWords){int found=phrase.indexOf(word);if(found>=0&&(best<0||found<best))best=found;}
+        return best;
     }
     private static class PhoneMatch {
         final String name,number;
