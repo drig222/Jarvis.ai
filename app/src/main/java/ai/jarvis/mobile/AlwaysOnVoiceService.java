@@ -245,6 +245,9 @@ public class AlwaysOnVoiceService extends Service {
                     if(phraseHandled)return;
                     ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String chosen=(a!=null&&!a.isEmpty())?a.get(0):lastPartialTranscript;
+                    // If confidence scores are unavailable, prefer the fullest complete phrase
+                    // rather than blindly taking the first (sometimes prematurely truncated) hypothesis.
+                    if(a!=null&&!a.isEmpty())for(String candidate:a){if(candidate!=null&&candidate.trim().length()>chosen.trim().length())chosen=candidate;}
                     // Prefer the provider's highest-confidence complete hypothesis.
                     float[] confidence=b.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES);
                     if(a!=null&&confidence!=null&&confidence.length==a.size()){
@@ -283,8 +286,9 @@ public class AlwaysOnVoiceService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,5);
             ArrayList<String> speechHints=new ArrayList<>(Arrays.asList("Джарвис","Джарвес","пожалуйста","объясни","расскажи","найди","открой","позвони","включи","выключи","сколько","почему","как работает","помоги","повтори","остановись"));
             i.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS,speechHints);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,1800);
-            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1200);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,2500);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,2400);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,1700);
             // Keep the persistent foreground notification neutral.
             // Briefly mute the Android system click some Tecno builds play at every recognizer restart.
             AudioManager audio=(AudioManager)getSystemService(AUDIO_SERVICE);
