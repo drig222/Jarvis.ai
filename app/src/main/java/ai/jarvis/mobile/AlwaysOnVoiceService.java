@@ -39,11 +39,21 @@ public class AlwaysOnVoiceService extends Service {
     private volatile String lastPartialTranscript="";
     private volatile boolean phraseHandled=false;
     private final Runnable recognitionWatchdog=()->{
-        if(running&&!speaking&&recognizer!=null){
-            Log.w(TAG,"Recognition watchdog: no final result after speech");
-            notifyStatus("Не удалось завершить распознавание. Слушаю снова — повторите фразу.");
-            try{recognizer.cancel();}catch(Exception ignored){}
-            handler.postDelayed(this::startRecognition,500);
+        if(running&&!speaking&&recognizer!=null&&!phraseHandled){
+            Log.w(TAG,"Recognition watchdog: speech session timed out");
+            notifyStatus("Время прослушивания истекло. Перезапускаю микрофон…");
+            try{recognizer.cancel();recognizer.destroy();}catch(Exception ignored){}
+            recognizer=null;
+            handler.postDelayed(this::startRecognition,700);
+        }
+    };
+    private final Runnable recognitionResultWatchdog=()->{
+        if(running&&!speaking&&recognizer!=null&&!phraseHandled){
+            Log.w(TAG,"Recognition watchdog: no final result after end of speech");
+            notifyStatus("Android не завершил распознавание. Перезапускаю микрофон…");
+            try{recognizer.cancel();recognizer.destroy();}catch(Exception ignored){}
+            recognizer=null;
+            handler.postDelayed(this::startRecognition,700);
         }
     };
     @Override public void onCreate(){
@@ -89,7 +99,7 @@ public class AlwaysOnVoiceService extends Service {
                 if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
-                    @Override public void onDone(String id){handler.post(()->{speaking=false;notifyStatus(awaitingCommand?"Жду вашу команду после обращения «Джарвис».":"Ответ завершён. Жду слово «Джарвис». Голосовой режим остаётся включён.");restart();});}
+                    @Override public void onDone(String id){handler.post(()->{speaking=false;notifyStatus(awaitingCommand?"Слушаю следующую фразу.":"Ответ завершён. Слушаю дальше.");restart();});}
                     @Override public void onError(String id){handler.post(()->{speaking=false;notifyStatus("Голосовой движок не смог произнести ответ. Переключаюсь на другой голос Android…");switchToNextTtsEngine();});}
                 });
                 ttsReady=true;
@@ -168,6 +178,8 @@ public class AlwaysOnVoiceService extends Service {
     }
     private void startRecognition(){
         if(!running||speaking)return;
+        handler.removeCallbacks(recognitionWatchdog);
+        handler.removeCallbacks(recognitionResultWatchdog);
         lastPartialTranscript="";
         phraseHandled=false;
         try{
@@ -175,13 +187,27 @@ public class AlwaysOnVoiceService extends Service {
             if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,5000);return;}
             recognizer=SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener(){
-                public void onReadyForSpeech(Bundle p){notifyStatus("Слушаю. Говорите — обращение «Джарвис» не требуется.");}
-                public void onBeginningOfSpeech(){handler.removeCallbacks(recognitionWatchdog);handler.postDelayed(recognitionWatchdog,10000);notifyStatus("Распознаю вашу фразу…");}
+                public void onReadyForSpeech(Bundle p){
+                    handler.removeCallbacks(recognitionWatchdog);
+                    handler.postDelayed(recognitionWatchdog,20000);
+                    notifyStatus("Слушаю. Говорите — обращение «Джарвис» не требуется.");
+                }
+                public void onBeginningOfSpeech(){
+                    handler.removeCallbacks(recognitionWatchdog);
+                    handler.postDelayed(recognitionWatchdog,20000);
+                    notifyStatus("Распознаю вашу фразу…");
+                }
                 public void onRmsChanged(float r){}
                 public void onBufferReceived(byte[] b){}
-                public void onEndOfSpeech(){handler.removeCallbacks(recognitionWatchdog);notifyStatus("Речь закончена. Обрабатываю распознанный текст…");}
+                public void onEndOfSpeech(){
+                    handler.removeCallbacks(recognitionWatchdog);
+                    handler.removeCallbacks(recognitionResultWatchdog);
+                    handler.postDelayed(recognitionResultWatchdog,6000);
+                    notifyStatus("Речь закончена. Получаю результат распознавания…");
+                }
                 public void onError(int e){
                     handler.removeCallbacks(recognitionWatchdog);
+                    handler.removeCallbacks(recognitionResultWatchdog);
                     Log.w(TAG,"SpeechRecognizer error="+e);
                     if(!phraseHandled&&!lastPartialTranscript.trim().isEmpty()){
                         phraseHandled=true;
@@ -219,6 +245,7 @@ public class AlwaysOnVoiceService extends Service {
                 }
                 public void onResults(Bundle b){
                     handler.removeCallbacks(recognitionWatchdog);
+                    handler.removeCallbacks(recognitionResultWatchdog);
                     if(phraseHandled)return;
                     ArrayList<String> a=b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String chosen=(a!=null&&!a.isEmpty())?a.get(0):lastPartialTranscript;
@@ -432,7 +459,7 @@ public class AlwaysOnVoiceService extends Service {
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,500);}
     @Override public void onDestroy(){
         running=false;
-        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacksAndMessages(null);
+        publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacks(recognitionResultWatchdog);handler.removeCallbacksAndMessages(null);
         if(recognizer!=null){recognizer.cancel();recognizer.destroy();recognizer=null;}
         if(tts!=null){tts.stop();tts.shutdown();tts=null;}
         if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();
