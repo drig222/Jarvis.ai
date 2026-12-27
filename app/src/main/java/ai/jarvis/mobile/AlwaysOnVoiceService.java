@@ -166,7 +166,10 @@ public class AlwaysOnVoiceService extends Service {
             try{
                 PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
                 wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
-                wakeLock.acquire(10*60*60*1000L);
+                wakeLock.setReferenceCounted(false);
+                // Keep the CPU awake for the lifetime of the foreground voice service,
+                // including while the display is off. Released in onDestroy().
+                wakeLock.acquire();
             }catch(Exception e){Log.w(TAG,"WakeLock unavailable",e);}
             publishVoiceStatus(true,"Служба запущена. Подготавливаю голосовой ответ…");
             initializeTtsAfterForeground();
