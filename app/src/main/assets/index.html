@@ -303,12 +303,19 @@ function handleSendEvent(e){
  const message=input.value.trim();
  if(!message){setHint('Введите сообщение, сэр.');input.focus();return}
  if(busy){setHint('Подождите, предыдущий запрос ещё выполняется.');return}
- const phoneCheck=/^(?:джарвис[, ]*)?(?:проверь|проверить|пробей|пробить|узнай|узнать)\s+(?:этот\s+)?(?:номер|телефон)\s*[:,-]?\s*(.+)$/iu.exec(message);
- if(phoneCheck&&window.JarvisNative&&typeof window.JarvisNative.openSherlockNumber==='function'){
-   const digits=phoneCheck[1].replace(/\D/g,'');
+ const phoneCheck=/^(?:джарвис[, ]*)?(?:(?:проверь|проверить|пробей|пробить|узнай|узнать)\s+(?:этот\s+)?(?:номер|телефон)|(?:найди|найти|поищи)\s+(?:человека(?:\s+по\s+номеру)?|по\s+номеру))\s*[:,-]?\s*(.*)$/iu.exec(message);
+ const barePhone=/^\+?[\d\s().-]{7,20}$/u.test(message);
+ if((phoneCheck||barePhone)&&window.JarvisNative&&typeof window.JarvisNative.openSherlockNumber==='function'){
+   const candidate=phoneCheck?phoneCheck[1]:message;
+   const digits=candidate.replace(/\D/g,'');
    if(digits.length>=7&&digits.length<=15){
      add(message,'user');input.value='';window.JarvisNative.openSherlockNumber(digits);
-     add('Открыл Telegram-бота Sherlock и вставил номер в поле сообщения. Проверьте номер и нажмите «Отправить» в Telegram.','assistant');
+     add('Открыл Telegram-бота Sherlock и подставил номер. Проверьте его и нажмите «Отправить» в Telegram.','assistant');
+     return;
+   }
+   if(phoneCheck){
+     add(message,'user');input.value='';
+     add('Назовите или отправьте полный номер телефона (от 7 до 15 цифр).','assistant');
      return;
    }
  }
