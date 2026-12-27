@@ -191,10 +191,16 @@ const server = http.createServer(async (req,res) => {
     const asksTime = /(?:котор(?:ый|ое)\s+(?:сейчас\s+)?час|сколько\s+(?:(?:сейчас|щас)\s+)?врем(?:я|ени)|актуальн\w*\s+врем\w*|текущ\w*\s+врем\w*|врем\w*\s+(?:сейчас|щас|там)|час(?:ы)?\s+сейчас|сейчас\s+время|\bврем\w*\b)/i.test(normalized);
 
     if (asksWeather || asksTime) {
-      const isOryol = /(^|[^а-яё])ор[её]л(?:е|а|у|ом)?(?=$|[^а-яё])/i.test(normalized);
+      // Russian declensions of Орёл: Орёл, Орле, Орла, Орлу, Орлом.
+      const isOryol = /(^|[^а-яё])ор(?:[её]л|л)(?:е|а|у|ом)?(?=$|[^а-яё])/i.test(normalized);
       const city = isOryol ? 'Орёл, Россия' : extractCity(message).replace(/\s*\([^)]*\)/g,'').trim();
       const explicitCity = /\b(?:в|во|городе|для)\s+[а-яёa-z]/i.test(normalized)
-        || /\b(?:ор[её]л|москв|амстердам|лондон|берлин|париж|рим|казан|питер|санкт-петербург|новосибирск|екатеринбург|сочи|краснодар|токио|дубай|нью-йорк)\b/i.test(normalized);
+        || /\b(?:ор(?:[её]л|л)(?:е|а|у|ом)?|москв|амстердам|лондон|берлин|париж|рим|казан|питер|санкт-петербург|новосибирск|екатеринбург|сочи|краснодар|токио|дубай|нью-йорк)\b/i.test(normalized);
+      // Oryol is always on Moscow time (UTC+3); no geocoding is needed for time-only requests.
+      if (asksTime && !asksWeather && isOryol) {
+        const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
+        return send(res,200,{answer:'В Орле сейчас ' + localTime + ' (московское время, UTC+3).',source:'live-time',timeZone:'Europe/Moscow'});
+      }
       if (asksTime && !asksWeather && !explicitCity) {
         const requestedZone = typeof parsed.deviceTimeZone === 'string' ? parsed.deviceTimeZone : '';
         let zone = 'Europe/Moscow';
