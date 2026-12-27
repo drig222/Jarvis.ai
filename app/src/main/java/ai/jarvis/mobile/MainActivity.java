@@ -14,7 +14,6 @@ import android.webkit.WebViewClient;
 import android.webkit.WebSettings;
 import android.webkit.PermissionRequest;
 import android.speech.tts.TextToSpeech;
-import android.os.Bundle;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
