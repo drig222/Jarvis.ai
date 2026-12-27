@@ -52,6 +52,24 @@ function searchKnowledge(query) {
 
 const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помощник и опытный программист. Отвечай естественно и преимущественно по-русски. Не представляйся заново в каждом ответе. Обращайся «сэр» умеренно. ВАЖНО: понимай сообщения с опечатками, пропущенными буквами, ошибками клавиатуры и неточностями распознавания речи; восстанавливай наиболее вероятный смысл по контексту. Не говори «не распознаю» и не отказывайся только из-за опечатки. Если смысл запроса в целом ясен — сразу выполняй его. Если есть несколько существенно разных трактовок — задай один короткий уточняющий вопрос. Запросы вроде «создай код игры», «напиши игру», «сделай сайт», «напиши программу» — полноценные задания по программированию: предложи разумные значения по умолчанию и выдай конкретный рабочий код с указанием имени файла и способа запуска. Для игр по умолчанию делай простую запускаемую HTML/CSS/JavaScript-версию в одном файле, если пользователь не указал платформу или язык. Не заменяй код общими советами и не утверждай, что запускал или проверил код, если этого не делал. Для больших проектов сначала дай рабочий минимальный вариант, затем объясни, как расширить его. Для простых практических вопросов (например, как установить приложение или игру) отвечай сразу, коротко и пошагово. Если пользователь прислал фото задания, прочитай условие с изображения, реши его и объясни ход решения понятным языком. Для школьных задач сначала покажи правило или формулу, затем решение и проверку.';
 
+function decodeHtml(value=''){return value.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');}
+function stripHtml(value=''){return decodeHtml(value.replace(/<script[\\s\\S]*?<\\/script>/gi,' ').replace(/<style[\\s\\S]*?<\\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\\s+/g,' ')).trim();}
+async function searchWeb(query){
+ const endpoint='https://html.duckduckgo.com/html/?q='+encodeURIComponent(query.slice(0,300));
+ const response=await fetch(endpoint,{headers:{'User-Agent':'Mozilla/5.0 (compatible; JARVIS/1.0)'},signal:AbortSignal.timeout(12000)});
+ if(!response.ok)throw new Error('Поисковый сервис ответил '+response.status);
+ const html=await response.text(), results=[];
+ const pattern=/<a[^>]*class="result__a"[^>]*href="([^"]+)"[^>]*>([\\s\\S]*?)<\\/a>[\\s\\S]*?<(?:a|div)[^>]*class="result__snippet"[^>]*>([\\s\\S]*?)<\\/(?:a|div)>/gi;
+ for(const match of html.matchAll(pattern)){
+   let link=decodeHtml(match[1]);try{const parsed=new URL(link,'https://duckduckgo.com');const redirect=parsed.searchParams.get('uddg');if(redirect)link=decodeURIComponent(redirect);else if(!/^https?:\\/\\//i.test(link))continue;}catch{continue}
+   if(!/^https?:\\/\\//i.test(link))continue;
+   const title=stripHtml(match[2]),snippet=stripHtml(match[3]);
+   if(title&&snippet&&!results.some(x=>x.url===link))results.push({title,url:link,snippet});
+   if(results.length>=5)break;
+ }
+ return results;
+}
+
 const send = (res, status, data, type='application/json; charset=utf-8') => {
   res.writeHead(status, {'Content-Type': type, 'Cache-Control':'no-store','Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type'});
   res.end(type.startsWith('application/json') ? JSON.stringify(data) : data);
@@ -140,11 +158,18 @@ const server = http.createServer(async (req,res) => {
 
     if (!key) return send(res,503,{error:'Система временно недоступна. Пожалуйста, попробуйте позже.'});
 
-    const messages=[{role:'system',content:prompt}];
+    let webSources=[];
+    if(parsed.research===true){
+      try{webSources=await searchWeb(message);}
+      catch(error){console.error('Web search failed:',error.message);return send(res,502,{error:'Не удалось выполнить поиск по сайтам. Попробуйте ещё раз или выключите поиск в меню «＋».'});}
+      if(!webSources.length)return send(res,200,{answer:'Поиск не нашёл подходящих страниц по этому запросу. Попробуйте уточнить тему или переформулировать запрос.',sources:[]});
+    }
+    const researchContext=webSources.length?'\\n\\nРЕЗУЛЬТАТЫ ПОИСКА В ИНТЕРНЕТЕ (используй как источники, сопоставь сведения и не выдумывай факты):\\n'+webSources.map((x,i)=>(i+1)+'. '+x.title+'\\nURL: '+x.url+'\\nФрагмент: '+x.snippet).join('\\n\\n')+'\\n\\nВ конце ответа добавь раздел «Источники» со ссылками на реально использованные URL. Если источники расходятся, укажи это. Не утверждай, что прочитал полные страницы: поиск вернул заголовки и фрагменты.':'';
+    const messages=[{role:'system',content:prompt+(parsed.research?'\\nДля интернет-поиска используй только предоставленные найденные источники, давай ссылки и отмечай ограничения.':'')}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
         messages.push({role:item.role,content:item.content.slice(0,1600)});
-    messages.push({role:'user',content:imageData ? [{type:'text',text:message.slice(0,4000) || 'Реши и объясни задание на фото.'},{type:'image_url',image_url:{url:imageData,detail:'high'}}] : message.slice(0,4000)});
+    if(researchContext)messages.push({role:'system',content:researchContext});\n    messages.push({role:'user',content:imageData ? [{type:'text',text:message.slice(0,4000) || 'Реши и объясни задание на фото.'},{type:'image_url',image_url:{url:imageData,detail:'high'}}] : message.slice(0,4000)});
     try {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
