@@ -152,7 +152,12 @@ const server = http.createServer(async (req,res) => {
     const asksTime = /(?:котор(?:ый|ое)\s+(?:сейчас\s+)?час|сколько\s+(?:(?:сейчас|щас)\s+)?врем(?:я|ени)|актуальн\w*\s+врем\w*|текущ\w*\s+врем\w*|врем\w*\s+(?:сейчас|щас|там)|час(?:ы)?\s+сейчас|сейчас\s+время|\bврем\w*\b)/i.test(normalized);
 
     if (asksWeather || asksTime) {
-      const city = extractCity(message);
+      const isOryol = /\\bор[её]л(?:е|а|у|ом)?\\b/i.test(normalized);
+      if (asksTime && !asksWeather && isOryol) {
+        const localTime = new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit',weekday:'long',day:'numeric',month:'long'}).format(new Date());
+        return send(res,200,{answer:'В Орле сейчас ' + localTime + ' (московское время, UTC+3).',source:'live-time'});
+      }
+      const city = isOryol ? 'Орёл, Россия' : extractCity(message).replace(/\\s*\\([^)]*\\)/g,'').trim();
       try {
         const geoRes = await fetch('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(city) + '&count=10&language=ru&format=json', {signal:AbortSignal.timeout(9000)});
         if (!geoRes.ok) throw new Error('Geocoding request failed');
