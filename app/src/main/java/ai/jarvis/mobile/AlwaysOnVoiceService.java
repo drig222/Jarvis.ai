@@ -513,12 +513,16 @@ public class AlwaysOnVoiceService extends Service {
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
         return q.matches(".*(погод|температур|дожд|снег|ветер|прогноз|сколько.*врем(?:я|ени)|котор.*час|сейчас.*время|время.*в).*");
     }
+    private boolean isWebSearchRequest(String question){
+        String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
+        return q.matches(".*(найди|найти|поищи|ищи|поиск|в интернете|в сети|на разных сайтах|последни.*новост|источники|сайтах|с сайтов).*");
+    }
     private boolean isTimeRequest(String question){
         String q=question==null?"":question.toLowerCase(new Locale("ru","RU")).replace("ё","е");
         return q.matches(".*(сколько.*врем(?:я|ени)|котор.*час|сейчас.*время|время.*в).*");
     }
     private void askServer(String question){
-        if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&(!isLiveInfoRequest(question)||isTimeRequest(question))){
+        if(getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false)&&(!isLiveInfoRequest(question)||isTimeRequest(question))&&!isWebSearchRequest(question)){
             String result=offlineVoiceAnswer(question);
             synchronized(chatHistory){try{chatHistory.put(new JSONObject().put("role","user").put("content",question));chatHistory.put(new JSONObject().put("role","assistant").put("content",result));}catch(JSONException ignored){}}
             handler.post(()->say(result));
