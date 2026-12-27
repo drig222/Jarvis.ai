@@ -87,16 +87,16 @@ const server = http.createServer(async (req,res) => {
     if (!key) return send(res,503,{error:'На сервере не задан OPENROUTER_API_KEY. Добавьте его в настройках Render.'});
 
     const messages=[{role:'system',content:prompt}];
-    for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
+    for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-4):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
-        messages.push({role:item.role,content:item.content.slice(0,4000)});
+        messages.push({role:item.role,content:item.content.slice(0,1200)});
     messages.push({role:'user',content:message.slice(0,3000)});
     try {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.5,max_tokens:500}),
-        signal:AbortSignal.timeout(25000)
+        body:JSON.stringify({model,messages,temperature:0.35,max_tokens:300}),
+        signal:AbortSignal.timeout(18000)
       });
       const data=await upstream.json().catch(()=>({}));
       if (!upstream.ok) return send(res,502,{error:'Ошибка OpenRouter: '+(data?.error?.message || upstream.status)});
