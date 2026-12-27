@@ -485,37 +485,50 @@ public class AlwaysOnVoiceService extends Service {
         return true;
     }
 
+    private String normalizeSpokenContact(String value){
+        String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е")
+            .replaceAll("[^\p{L}\p{N}]","").trim();
+        v=v.replaceFirst("^(моей|моему|мою|моего|моим|мой|моя|моих|пожалуйста)+","");
+        if(v.matches("мам.*"))return "мама";
+        if(v.matches("пап.*"))return "папа";
+        if(v.matches("бабуш.*|бабул.*"))return "бабушка";
+        if(v.matches("дедуш.*|дедул.*"))return "дедушка";
+        if(v.matches("сестр.*"))return "сестра";
+        if(v.matches("брат.*"))return "брат";
+        return v;
+    }
     private boolean handleCallCommand(String command){
-        String lower=command.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
-        if(!(lower.startsWith("позвони ")||lower.startsWith("набери ")||lower.startsWith("вызови ")||lower.startsWith("позвонить ")))return false;
-        String target=lower.replaceFirst("^(позвони|набери|вызови|позвонить)\\s+","").replaceAll("[.!?,]+$","").trim();
+        String lower=command.toLowerCase(new Locale("ru","RU")).replace("ё","е")
+            .replaceAll("[.!?,]+$","").trim();
+        if(!lower.matches("^(?:(?:пожалуйста)\\s+)?(?:(?:можешь|можно|надо|давай)\\s+)?(?:позвони|позвонить|набери|набрать|вызови)\\s+.+$"))return false;
+        String target=lower.replaceFirst("^(?:(?:пожалуйста)\\s+)?(?:(?:можешь|можно|надо|давай)\\s+)?(?:позвони|позвонить|набери|набрать|вызови)\\s+","")
+            .replaceFirst("^(?:моей|моему|мою|моего|моим|мой|моя)\\s+","")
+            .replaceFirst("^(?:контакту|контакт)\\s+","")
+            .replaceAll("\\s+(?:пожалуйста|сейчас|быстро)$","").trim();
         if(target.isEmpty()){say("Кому позвонить, сэр?");return true;}
         if(checkSelfPermission(Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED||checkSelfPermission(Manifest.permission.CALL_PHONE)!=PackageManager.PERMISSION_GRANTED){
             say("Для звонков разрешите доступ к контактам и телефону в настройках приложения.");return true;
         }
-        String normalized=target;
-        if(target.matches("маме|маму|мамой"))normalized="мама";
-        else if(target.matches("папе|папу|папой"))normalized="папа";
-        else if(target.matches("бабушке|бабушку"))normalized="бабушка";
-        else if(target.matches("дедушке|дедушку"))normalized="дедушка";
-        else if(target.equals("сестре"))normalized="сестра";
-        else if(target.equals("брату"))normalized="брат";
+        String wanted=normalizeSpokenContact(target);
         ArrayList<PhoneMatch> matches=new ArrayList<>();
         android.database.Cursor cursor=null;
         try{
-            cursor=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" COLLATE LOCALIZED ASC");
+            cursor=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},
+                null,null,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" COLLATE LOCALIZED ASC");
             if(cursor!=null)while(cursor.moveToNext()){
                 String name=cursor.getString(0),number=cursor.getString(1);
                 if(name==null||number==null||number.trim().isEmpty())continue;
-                String n=name.toLowerCase(new Locale("ru","RU")).replace("ё","е").trim();
-                if(n.equals(normalized)||n.contains(normalized)||normalized.contains(n)){
-                    boolean duplicate=false;for(PhoneMatch m:matches)if(m.number.replaceAll("\\D","").equals(number.replaceAll("\\D","")))duplicate=true;
-                    if(!duplicate)matches.add(new PhoneMatch(name,number));
-                }
+                String candidate=normalizeSpokenContact(name);
+                boolean match=candidate.equals(wanted)||candidate.startsWith(wanted)||wanted.startsWith(candidate)||candidate.contains(wanted);
+                if(!match)continue;
+                boolean duplicate=false;
+                for(PhoneMatch m:matches)if(m.number.replaceAll("\\D","").equals(number.replaceAll("\\D",""))){duplicate=true;break;}
+                if(!duplicate)matches.add(new PhoneMatch(name,number));
             }
         }catch(Exception e){Log.e(TAG,"contacts lookup failed",e);}
         finally{if(cursor!=null)cursor.close();}
-        if(matches.isEmpty()){say("Не нашёл контакт «"+target+"» с номером телефона, сэр.");return true;}
+        if(matches.isEmpty()){say("Не нашёл контакт «"+target+"» с номером телефона. Проверьте, как он записан в телефонной книге, сэр.");return true;}
         if(matches.size()>1){
             pendingCallMatches.clear();pendingCallMatches.addAll(matches.subList(0,Math.min(3,matches.size())));
             StringBuilder prompt=new StringBuilder("Нашёл несколько контактов. ");
