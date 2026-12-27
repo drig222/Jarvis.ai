@@ -5,8 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(process.env.PORT || 3000);
-const key = process.env.GEMINI_API_KEY;
-const model = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const key = process.env.OPENROUTER_API_KEY;
+const model = process.env.OPENROUTER_MODEL || 'openrouter/free';
 const prompt = 'Ты — J.A.R.V.I.S., персональный голосовой ИИ-помощник. Всегда представляйся J.A.R.V.I.S., отвечай естественно и преимущественно по-русски. Понимай опечатки и ошибки распознавания речи. Обращайся «сэр» умеренно. Не утверждай, что выполнил действия на телефоне, если этого не сделал.';
 
 const send = (res, status, data, type='application/json; charset=utf-8') => {
@@ -23,7 +23,7 @@ const server = http.createServer(async (req,res) => {
     catch { return send(res,404,{error:'Файл index.html не найден.'}); }
   }
   if (req.method === 'POST' && url.pathname === '/api/chat') {
-    if (!key) return send(res,503,{error:'На сервере не задан GEMINI_API_KEY. Добавьте его в настройках Render.'});
+    if (!key) return send(res,503,{error:'На сервере не задан OPENROUTER_API_KEY. Добавьте его в настройках Render.'});
     let body='';
     try { for await (const chunk of req) { body += chunk; if (body.length > 65536) throw new Error('Слишком большой запрос'); } }
     catch(e) { return send(res,400,{error:e.message}); }
