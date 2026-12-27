@@ -41,7 +41,7 @@ function extractCity(message) {
 const server = http.createServer(async (req,res) => {
   const url = new URL(req.url || '/', 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/api/health')
-    return send(res,200,{ok:true,service:'J.A.R.V.I.S.',apiKeyConfigured:Boolean(key),model});
+    return send(res,200,{ok:true,service:'J.A.R.V.I.S.',apiKeyConfigured:Boolean(key)});
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
     try { return send(res,200,await readFile(path.join(root,'index.html'),'utf8'),'text/html; charset=utf-8'); }
     catch { return send(res,404,{error:'Файл index.html не найден.'}); }
@@ -84,7 +84,7 @@ const server = http.createServer(async (req,res) => {
       }
     }
 
-    if (!key) return send(res,503,{error:'На сервере не задан OPENROUTER_API_KEY. Добавьте его в настройках Render.'});
+    if (!key) return send(res,503,{error:'Система временно недоступна. Пожалуйста, попробуйте позже.'});
 
     const messages=[{role:'system',content:prompt}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-4):[]))
@@ -95,11 +95,11 @@ const server = http.createServer(async (req,res) => {
       const upstream=await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',
         headers:{'Authorization':'Bearer '+key,'Content-Type':'application/json','X-Title':'J.A.R.V.I.S.'},
-        body:JSON.stringify({model,messages,temperature:0.35,max_tokens:300}),
-        signal:AbortSignal.timeout(18000)
+        body:JSON.stringify({model,messages,temperature:0.35,max_tokens:800}),
+        signal:AbortSignal.timeout(25000)
       });
       const data=await upstream.json().catch(()=>({}));
-      if (!upstream.ok) return send(res,502,{error:'Ошибка OpenRouter: '+(data?.error?.message || upstream.status)});
+      if (!upstream.ok) { console.error('AI provider request failed:', upstream.status, data?.error?.message || 'unknown error'); return send(res,502,{error:'Не удалось получить ответ. Система временно перегружена — попробуйте ещё раз, сэр.'}); }
       const answer=data.choices?.[0]?.message?.content;
       const textAnswer=typeof answer==='string'?answer:Array.isArray(answer)?answer.map(p=>p.text||'').join('\n'):'';
       if (!textAnswer.trim()) {
@@ -114,11 +114,11 @@ const server = http.createServer(async (req,res) => {
           usage: data?.usage ? {completion_tokens:data.usage.completion_tokens, prompt_tokens:data.usage.prompt_tokens} : null
         };
         console.error('OpenRouter returned no text:', JSON.stringify(details));
-        return send(res,502,{error:'Модель OpenRouter вернула пустой ответ. Причина: ' + (details.error_message || details.finish_reason || 'пустое поле content') + '. Попробуйте ещё раз.'});
+        return send(res,502,{error:details.finish_reason === 'length' ? 'Ответ не удалось сформировать целиком. Попробуйте отправить вопрос ещё раз, сэр.' : 'Сейчас не удалось подготовить ответ. Попробуйте ещё раз через несколько секунд, сэр.'});
       }
       return send(res,200,{answer:textAnswer.trim()});
     } catch {
-      return send(res,502,{error:'Не удалось связаться с сервисом OpenRouter.'});
+      return send(res,502,{error:'Не удалось связаться с системой. Проверьте подключение и попробуйте ещё раз, сэр.'});
     }
   }
   return send(res,404,{error:'Страница или API-маршрут не найдены.'});
