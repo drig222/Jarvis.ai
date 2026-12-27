@@ -174,7 +174,7 @@ public class AlwaysOnVoiceService extends Service {
         if(at>=0){
             awaitingCommand=false;
             
-            command=p.substring(Math.min(p.length(),at+(at==en?6:7))).trim();
+            command=p.substring(Math.min(p.length(),at+(low.startsWith("jarvis",at)?6:7))).trim();
             command=command.replaceFirst("^[,.:;\\s]+","");
         } else if(awaitingCommand){
             awaitingCommand=false;
