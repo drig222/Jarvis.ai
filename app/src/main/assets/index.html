@@ -311,6 +311,22 @@ function handleSendEvent(e){
  const message=input.value.trim();
  if(!message){setHint('Введите сообщение, сэр.');input.focus();return}
  if(busy){setHint('Подождите, предыдущий запрос ещё выполняется.');return}
+ const alarmRequest=/^(?:(?:джарвис)[, ]*)?(?:поставь|установи|создай|заведи)\\s+(?:мне\\s+)?будильник\\s+(?:на|в)\\s+(\\d{1,2})(?::(\\d{2}))?\\s*(?:час(?:ов|а)?\\s*)?(утра|дня|вечера|ночи)?[.! ]*$/iu.exec(message.trim());
+ if(alarmRequest&&window.JarvisNative&&typeof window.JarvisNative.setAlarm==='function'){
+   let hour=Number(alarmRequest[1]),minute=Number(alarmRequest[2]||0),period=(alarmRequest[3]||'').toLocaleLowerCase('ru');
+   if(hour>23||minute>59||(period&&hour>12)||(period&&hour===0)){
+     add(message,'user');input.value='';add('Сэр, укажите корректное время, например: «поставь будильник на 8 утра» или «на 7:30 вечера».','assistant');return;
+   }
+   if((period==='дня'||period==='вечера')&&hour<12)hour+=12;
+   if((period==='утра'||period==='ночи')&&hour===12)hour=0;
+   add(message,'user');input.value='';
+   const ok=window.JarvisNative.setAlarm(hour,minute);
+   const time=String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0');
+   const confirmation='Сэр, будильник на '+time+' установлен.';
+   add(ok?confirmation:'Сэр, не удалось передать команду приложению часов.','assistant');
+   if(ok)speak(confirmation);
+   return;
+ }
  const callMatch=/^(?:(?:джарвис)[, ]*)?(?:позвони|набери|вызови)\\s+(.+?)$/iu.exec(message.trim());
  if(callMatch&&window.JarvisNative&&typeof window.JarvisNative.callContact==='function'){
    const contactName=callMatch[1].trim().replace(/[.!?]+$/,'');
