@@ -306,7 +306,7 @@ function handleNativeCommand(text){
  }
  const callMatch=/^(?:(?:джарвис|джарис)[, ]*)?(?:позвони|набери|вызови)\s+(.+?)$/iu.exec(text.trim());
  if(callMatch&&window.JarvisNative&&typeof window.JarvisNative.callContact==='function'){
-   const contactName=callMatch[1].trim().replace(/^(?:(?:моему|моей|моим)\\s+)?(?:контакту|контакт)\\s+/iu,'').replace(/[.!?]+$/,'').trim();
+   const contactName=callMatch[1].trim().replace(/^(?:(?:моему|моей|моим)\s+)?(?:контакту|контакт)\s+/iu,'').replace(/[.!?]+$/,'').trim();
    add(text,'user');add('Сэр, сейчас запрошу разрешение на контакты и телефон, затем найду «'+contactName+'» и начну звонок.','assistant');
    window.JarvisNative.callContact(contactName);
    return true;
