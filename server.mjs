@@ -151,9 +151,9 @@ const server = http.createServer(async (req,res) => {
     const normalized = message.toLocaleLowerCase('ru-RU');
 
     // Safe phone-number metadata only: no reverse lookup of private identity or accounts.
-    const asksPhoneInfo = /(?:проверь|проверить|определи|определить|что за|информация о)\\s*(?:этот\\s*)?(?:номер|телефон)|(?:номер|телефон).{0,30}(?:оператор|страна|регион|проверь|определи)/i.test(normalized);
+    const asksPhoneInfo = /(?:проверь|проверить|определи|определить|что за|информация о)\s*(?:этот\s*)?(?:номер|телефон)|(?:номер|телефон).{0,30}(?:оператор|страна|регион|проверь|определи)/i.test(normalized);
     if (asksPhoneInfo) {
-      const candidate = message.match(/(?:\\+?\\d[\\d\\s().-]{6,}\\d)/)?.[0];
+      const candidate = message.match(/(?:\+?\d[\d\s().-]{6,}\d)/)?.[0];
       if (!candidate) return send(res,200,{answer:'Назовите номер телефона целиком, например: плюс семь, девятьсот...'}); 
       const phone = parsePhoneNumberFromString(candidate, 'RU');
       if (!phone) return send(res,200,{answer:'Не удалось распознать номер. Проверьте цифры и попробуйте ещё раз.',source:'phone-metadata'});
@@ -168,7 +168,7 @@ const server = http.createServer(async (req,res) => {
         'Тип: ' + (typeNames[phone.getType()] || 'не удалось определить')
       ];
       lines.push('Оператор и точный регион по одному номеру надёжно не подтверждаются. Имя владельца, адреса, дата рождения и личные аккаунты не определяются.');
-      return send(res,200,{answer:lines.join('\\n'),source:'phone-metadata',valid,possible,country});
+      return send(res,200,{answer:lines.join('\n'),source:'phone-metadata',valid,possible,country});
     }
     const asksWeather = /(погод|температур|дожд|снег|ветер|прогноз)/i.test(normalized);
     const asksTime = /(?:котор(?:ый|ое)\s+(?:сейчас\s+)?час|сколько\s+(?:(?:сейчас|щас)\s+)?врем(?:я|ени)|актуальн\w*\s+врем\w*|текущ\w*\s+врем\w*|врем\w*\s+(?:сейчас|щас|там)|час(?:ы)?\s+сейчас|сейчас\s+время|\bврем\w*\b)/i.test(normalized);
