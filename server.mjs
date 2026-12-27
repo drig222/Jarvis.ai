@@ -164,7 +164,13 @@ const server = http.createServer(async (req,res) => {
       if(buffer.startsWith('data:')) { const payload=buffer.slice(5).trim(); if(payload && payload!=='[DONE]') { try { const event=JSON.parse(payload); const delta=event.choices?.[0]?.delta?.content ?? event.choices?.[0]?.message?.content; const piece=typeof delta==='string'?delta:Array.isArray(delta)?delta.map(p=>typeof p==='string'?p:(p.text||'')).join(''):''; if(piece){fullAnswer+=piece;res.write(piece);} } catch {} } }
       if(!fullAnswer.trim() && !res.destroyed) res.end('Модель не вернула текстовый ответ. Попробуйте отправить запрос ещё раз.');
       else if(!res.destroyed) res.end();
-    } catch {
+    } catch (error) {
+      console.error('Chat request failed:', error?.message || error);
+      // Once streaming headers are sent, never attempt to send a second JSON response.
+      if (res.headersSent) {
+        if (!res.destroyed && !res.writableEnded) res.end();
+        return;
+      }
       return send(res,502,{error:'Не удалось связаться с системой. Проверьте подключение и попробуйте ещё раз, сэр.'});
     }
   }
