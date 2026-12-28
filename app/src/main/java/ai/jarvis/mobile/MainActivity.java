@@ -40,7 +40,7 @@ public class MainActivity extends Activity {
     private boolean nativeTtsReady=false;
     private String pendingNativeSpeech=null;
     private final Handler voiceStartHandler=new Handler(Looper.getMainLooper());
-    private final Runnable voiceStartTimeout=()->{ if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,'Android не подтвердил запуск голосовой службы за 10 секунд. Проверьте разрешение микрофона и службу распознавания речи Android, затем нажмите запуск ещё раз.')",null); };
+    private final Runnable voiceStartTimeout=()->{ if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,'Android не подтвердил запуск голосовой службы за 20 секунд. Проверьте разрешение микрофона и службу распознавания речи Android, затем нажмите запуск ещё раз.')",null); };
     private final BroadcastReceiver voiceStatusReceiver=new BroadcastReceiver(){
         @Override public void onReceive(android.content.Context context,Intent intent){
             if(intent==null||web==null)return;
@@ -296,10 +296,13 @@ public class MainActivity extends Activity {
                 showVoiceStartError("Android не выдал разрешение на микрофон. Откройте настройки приложения → Разрешения → Микрофон.");
                 return;
             }
+            voiceStartHandler.removeCallbacks(voiceStartTimeout);
+            // Set the pending UI state before starting the service. Its status broadcast
+            // can arrive immediately; doing this in the opposite order overwrote the
+            // real service status with a stale "starting" message.
+            if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged(false,'Запускаю фоновое прослушивание…')",null);
             Intent intent=new Intent(this,AlwaysOnVoiceService.class);
             if(android.os.Build.VERSION.SDK_INT>=android.os.Build.VERSION_CODES.O)startForegroundService(intent);else startService(intent);
-            voiceStartHandler.removeCallbacks(voiceStartTimeout);
-            if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged(false,'Команда передана Android. Запускаю распознавание речи…')",null);
             voiceStartHandler.postDelayed(voiceStartTimeout,20000);
         } catch(SecurityException e) {
             android.util.Log.e("JarvisVoice","Foreground service security exception",e);
