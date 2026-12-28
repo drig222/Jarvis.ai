@@ -200,9 +200,12 @@ public class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public void stopAlwaysOn(){runOnUiThread(()->{
-            stopService(new Intent(MainActivity.this,AlwaysOnVoiceService.class));
-            if(web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false)",null);
+            boolean stopped=stopService(new Intent(MainActivity.this,AlwaysOnVoiceService.class));
+            if(!stopped&&web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,'Фоновая служба уже остановлена.')",null);
         });}
+        @JavascriptInterface public boolean isAlwaysOnRunning(){
+            return getSharedPreferences("jarvis_voice_state",MODE_PRIVATE).getBoolean("running",false);
+        }
     }
     private String normalizeContactSearch(String value){
         String v=value==null?"":value.toLowerCase(new Locale("ru","RU")).replace("ё","е").replaceAll("[^\\p{L}\\p{N}]","");
