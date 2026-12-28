@@ -174,6 +174,7 @@ public class AlwaysOnVoiceService extends Service {
         }
         if(!running){
             running=true;
+            getSharedPreferences("jarvis_voice_state",MODE_PRIVATE).edit().putBoolean("running",true).apply();
             try{
                 PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
                 wakeLock=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Jarvis:VoiceWakeLock");
@@ -841,6 +842,7 @@ public class AlwaysOnVoiceService extends Service {
     private void restart(){if(running&&!speaking)handler.postDelayed(this::startRecognition,200);}
     @Override public void onDestroy(){
         running=false;
+        getSharedPreferences("jarvis_voice_state",MODE_PRIVATE).edit().putBoolean("running",false).apply();
         publishVoiceStatus(false,"Голосовая служба остановлена.");handler.removeCallbacks(recognitionWatchdog);handler.removeCallbacks(recognitionResultWatchdog);handler.removeCallbacks(recognitionStartupWatchdog);handler.removeCallbacks(conversationTimeout);handler.removeCallbacks(ttsInitTimeout);handler.removeCallbacks(ttsSpeakWatchdog);handler.removeCallbacksAndMessages(null);
         if(recognizer!=null){recognizer.cancel();recognizer.destroy();recognizer=null;}
         if(tts!=null){tts.stop();tts.shutdown();tts=null;}
