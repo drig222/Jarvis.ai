@@ -89,10 +89,10 @@ function stripHtml(value=''){return decodeHtml(value.replace(/<script[\s\S]*?<\/
 function extractYouTubeVideoId(value=''){
   try{
     const u=new URL(value);
-    if(!/(^|\\.)youtube\\.com$/i.test(u.hostname)&&u.hostname!=='youtu.be'&&!/(^|\\.)youtube-nocookie\\.com$/i.test(u.hostname))return '';
+    if(!/(^|\.)youtube\.com$/i.test(u.hostname)&&u.hostname!=='youtu.be'&&!/(^|\.)youtube-nocookie\.com$/i.test(u.hostname))return '';
     if(u.hostname==='youtu.be')return u.pathname.split('/').filter(Boolean)[0]||'';
     if(u.pathname==='/watch')return u.searchParams.get('v')||'';
-    const m=u.pathname.match(/^\\/(?:shorts|embed|live)\\/([\\w-]{6,})/);
+    const m=u.pathname.match(/^\/(?:shorts|embed|live)\/([\w-]{6,})/);
     return m?.[1]||'';
   }catch{return '';}
 }
@@ -101,9 +101,9 @@ async function fetchYouTubeTranscript(videoId){
   const page=await fetch('https://www.youtube.com/watch?v='+encodeURIComponent(videoId),{headers,signal:AbortSignal.timeout(18000)});
   if(!page.ok)throw new Error('YouTube page HTTP '+page.status);
   const html=await page.text();
-  const titleMatch=html.match(/<title>([\\s\\S]*?)<\\/title>/i);
-  const title=titleMatch?stripHtml(titleMatch[1]).replace(/\\s*-\\s*YouTube$/,''):'Видео YouTube';
-  const playerMatch=html.match(/ytInitialPlayerResponse\\s*=\\s*(\\{[\\s\\S]*?\\})\\s*;/);
+  const titleMatch=html.match(/<title>([\s\S]*?)<\/title>/i);
+  const title=titleMatch?stripHtml(titleMatch[1]).replace(/\s*-\s*YouTube$/,''):'Видео YouTube';
+  const playerMatch=html.match(/ytInitialPlayerResponse\s*=\s*(\{[\s\S]*?\})\s*;/);
   if(!playerMatch)return {title,transcript:'',reason:'Не удалось получить данные видеоплеера (возможно, видео ограничено или требует входа).'};
   let player;
   try{player=JSON.parse(playerMatch[1]);}catch{return {title,transcript:'',reason:'YouTube не предоставил данные видеоплеера.'};}
@@ -115,7 +115,7 @@ async function fetchYouTubeTranscript(videoId){
   const captionRes=await fetch(captionUrl,{headers,signal:AbortSignal.timeout(18000)});
   if(!captionRes.ok)throw new Error('YouTube captions HTTP '+captionRes.status);
   const captionData=await captionRes.json();
-  const transcript=(captionData.events||[]).flatMap(e=>(e.segs||[]).map(s=>s.utf8||'')).join(' ').replace(/\\s+/g,' ').trim();
+  const transcript=(captionData.events||[]).flatMap(e=>(e.segs||[]).map(s=>s.utf8||'')).join(' ').replace(/\s+/g,' ').trim();
   return {title,transcript:transcript.slice(0,24000),language:track.languageCode||'unknown',reason:transcript?'':'Субтитры оказались пустыми.'};
 }
 
