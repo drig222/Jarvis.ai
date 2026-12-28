@@ -86,6 +86,58 @@ const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помо�
 function decodeHtml(value=''){return value.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');}
 function stripHtml(value=''){return decodeHtml(value.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')).trim();}
 
+
+function isSafePublicUrl(value){
+  try{
+    const u=new URL(value);
+    if(!['http:','https:'].includes(u.protocol)||u.username||u.password)return false;
+    const h=u.hostname.toLowerCase().replace(/^\[|\]$/g,'');
+    if(h==='localhost'||h.endsWith('.localhost')||h.endsWith('.local')||h==='::1'||h.startsWith('fc')||h.startsWith('fd')||h.startsWith('fe80:'))return false;
+    if(/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)){
+      const p=h.split('.').map(Number);
+      if(p.some(n=>n>255)||p[0]===10||p[0]===127||p[0]===0||p[0]===169&&p[1]===254||p[0]===172&&p[1]>=16&&p[1]<=31||p[0]===192&&p[1]===168||p[0]>=224)return false;
+    }
+    return true;
+  }catch{return false;}
+}
+async function fetchPublicPage(value){
+  let current=value;
+  const headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36','Accept-Language':'ru-RU,ru;q=0.9,en;q=0.8','Accept':'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8'};
+  for(let i=0;i<5;i++){
+    if(!isSafePublicUrl(current))throw new Error('Ссылка ведёт на неподдерживаемый или локальный адрес.');
+    const response=await fetch(current,{headers,redirect:'manual',signal:AbortSignal.timeout(15000)});
+    if([301,302,303,307,308].includes(response.status)){
+      const location=response.headers.get('location');
+      if(!location)throw new Error('Сайт вернул неполную переадресацию.');
+      current=new URL(location,current).href;
+      continue;
+    }
+    if(!response.ok)throw new Error('Страница вернула HTTP '+response.status);
+    const type=response.headers.get('content-type')||'';
+    if(!/text\/html|application\/xhtml\+xml|application\/json|text\/plain/i.test(type))return {url:current,title:'Материал по ссылке',description:'Сайт отдал файл типа '+type+', но его содержимое нельзя прочитать как веб-страницу.'};
+    const raw=(await response.text()).slice(0,1200000);
+    if(/application\/json/i.test(type)){
+      let data;try{data=JSON.parse(raw);}catch{}
+      return {url:current,title:data?.title||'Материал по ссылке',description:data?.description||'',text:JSON.stringify(data||raw).slice(0,18000)};
+    }
+    const title=stripHtml(raw.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||'');
+    const description=decodeHtml(raw.match(/<meta[^>]+(?:name|property)=["'](?:description|og:description|twitter:description)["'][^>]+content=["']([^"']*)/i)?.[1]||raw.match(/<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:description|og:description|twitter:description)/i)?.[1]||'');
+    const clean=raw.replace(/<(script|style|noscript|svg|nav|footer|header|form)[\s\S]*?<\/\1>/gi,' ').replace(/<(br|\/p|\/div|\/article|\/section|\/li|\/h[1-6])\b[^>]*>/gi,'\n').replace(/<[^>]+>/g,' ');
+    const text=stripHtml(clean).slice(0,18000);
+    return {url:current,title:title||description||'Страница по ссылке',description,text};
+  }
+  throw new Error('Слишком много переадресаций.');
+}
+async function fetchTikTokMetadata(value){
+  try{
+    const endpoint='https://www.tiktok.com/oembed?url='+encodeURIComponent(value);
+    const r=await fetch(endpoint,{headers:{'User-Agent':'Mozilla/5.0'},signal:AbortSignal.timeout(12000)});
+    if(!r.ok)throw new Error('TikTok oEmbed HTTP '+r.status);
+    const d=await r.json();
+    return {title:d.title||'Видео TikTok',author:d.author_name||'',html:d.html||''};
+  }catch(e){return {title:'Видео TikTok',reason:e.message};}
+}
+
 function extractYouTubeVideoId(value=''){
   try{
     const u=new URL(value);
@@ -215,19 +267,33 @@ const server = http.createServer(async (req,res) => {
     const normalized = message.toLocaleLowerCase('ru-RU');
 
     const videoUrls=[...message.matchAll(/https?:\/\/[^\s<>]+/gi)].map(m=>m[0].replace(/[),.!?]+$/,''));
-    const youtubeId=videoUrls.map(extractYouTubeVideoId).find(Boolean)||'';
     let videoContext='';
-    if(youtubeId){
+    const youtubeUrl=videoUrls.find(u=>extractYouTubeVideoId(u));
+    const tiktokUrl=videoUrls.find(u=>{try{return /(^|\.)tiktok\.com$/i.test(new URL(u).hostname)||/^(vm|vt)\.tiktok\.com$/i.test(new URL(u).hostname);}catch{return false;}});
+    if(youtubeUrl){
       try{
-        const video=await fetchYouTubeTranscript(youtubeId);
+        const video=await fetchYouTubeTranscript(extractYouTubeVideoId(youtubeUrl));
         if(video.transcript){
-          videoContext='\n\nАНАЛИЗ ВИДЕО YOUTUBE ПО СУБТИТРАМ (не утверждай, что видел изображение; опирайся на расшифровку):\nНазвание: '+video.title+'\nЯзык субтитров: '+video.language+'\nРасшифровка: '+video.transcript+'\nОтвечай на вопрос пользователя по содержанию ролика. Если пользователь просит повторить игру из ролика, опиши механику по расшифровке и создай рабочий браузерный прототип, если данных достаточно.';
+          videoContext+='\n\nАНАЛИЗ ВИДЕО YOUTUBE ПО СУБТИТРАМ (не утверждай, что видел изображение; опирайся на расшифровку):\nНазвание: '+video.title+'\nЯзык субтитров: '+video.language+'\nРасшифровка: '+video.transcript+'\nОтвечай по содержанию ролика. Если просят повторить игру, создай браузерный прототип по доступным данным.';
         }else{
-          videoContext='\n\nПОЛЬЗОВАТЕЛЬ ПРИСЛАЛ ССЫЛКУ НА ВИДЕО YOUTUBE: '+videoUrls.find(u=>extractYouTubeVideoId(u))+'\nНазвание: '+video.title+'\nОграничение: '+video.reason+'\nНе отвечай шаблонным отказом «не могу просмотреть видео» и не проси пользователя пересказывать ролик сразу. Скажи, что удалось установить по названию, честно обозначь отсутствие субтитров и попроси прислать субтитры или сам видеофайл для анализа.';
+          videoContext+='\n\nССЫЛКА YOUTUBE: '+youtubeUrl+'\nНазвание: '+video.title+'\nОграничение: '+video.reason+'\nСкажи, что удалось узнать, не выдумывай содержание видео.';
         }
       }catch(error){
-        console.error('YouTube video extraction failed:',error?.message||String(error));
-        videoContext='\n\nПОЛЬЗОВАТЕЛЬ ПРИСЛАЛ ССЫЛКУ НА ВИДЕО YOUTUBE: '+videoUrls.find(u=>extractYouTubeVideoId(u))+'\nНе удалось извлечь страницу/субтитры автоматически. Не утверждай, что посмотрел видео, и не отвечай общим шаблоном. Кратко сообщи об ограничении доступа к этой ссылке и предложи прислать субтитры или сам файл видео.';
+        console.error('YouTube extraction failed:',error?.message||String(error));
+        videoContext+='\n\nССЫЛКА YOUTUBE: '+youtubeUrl+'\nНе удалось получить субтитры автоматически. Не выдумывай содержание.';
+      }
+    }
+    if(tiktokUrl){
+      const meta=await fetchTikTokMetadata(tiktokUrl);
+      videoContext+='\n\nССЫЛКА TIKTOK: '+tiktokUrl+'\nНазвание: '+meta.title+'\nАвтор: '+(meta.author||'не определён')+'\n'+(meta.reason?'Ограничение доступа: '+meta.reason:'Страница и метаданные получены. Это не означает, что видеоряд был просмотрен.')+'\nПроанализируй доступные сведения и не утверждай, что видел кадры или слышал звук, если они не были предоставлены.';
+    }
+    for(const url of videoUrls.filter(u=>u!==youtubeUrl&&u!==tiktokUrl)){
+      try{
+        const page=await fetchPublicPage(url);
+        videoContext+='\n\nСОДЕРЖИМОЕ ССЫЛКИ: '+page.url+'\nЗаголовок: '+page.title+'\nОписание: '+(page.description||'нет')+'\nТекст страницы/материала: '+(page.text||'текст страницы недоступен')+'\nИспользуй извлечённое содержимое для ответа на вопрос пользователя. Если это видео, не выдавай описание страницы за просмотр самого видео.';
+      }catch(error){
+        console.error('URL extraction failed:',url,error?.message||String(error));
+        videoContext+='\n\nПОЛЬЗОВАТЕЛЬ ПРИСЛАЛ ССЫЛКУ: '+url+'\nНе удалось открыть страницу автоматически: '+(error?.message||'ошибка доступа')+'. Не выдумывай содержимое; кратко объясни ограничение.';
       }
     }
 
