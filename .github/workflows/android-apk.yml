@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'app/**'
+      - 'server.mjs'
       - '*.gradle'
       - 'settings.gradle'
       - 'gradle.properties'
