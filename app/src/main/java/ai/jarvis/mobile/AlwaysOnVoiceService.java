@@ -82,12 +82,20 @@ public class AlwaysOnVoiceService extends Service {
     };
     // Some vendor recognizers occasionally never call onReadyForSpeech().
     // A separate startup watchdog prevents the always-on service from staying silent forever.
+    private int recognitionStartupFailures=0;
     private final Runnable recognitionStartupWatchdog=()->{
         if(running&&!speaking&&recognizer!=null&&!phraseHandled){
-            Log.w(TAG,"Recognition startup watchdog: recognizer did not become ready");
+            recognitionStartupFailures++;
+            Log.w(TAG,"Recognition startup watchdog: recognizer did not become ready; attempt "+recognitionStartupFailures);
             try{recognizer.cancel();recognizer.destroy();}catch(Exception ignored){}
             recognizer=null;
-            handler.postDelayed(this::startRecognition,350);
+            if(recognitionStartupFailures>=3){
+                notifyStatus("Фоновая служба запущена, но Android не подготовил распознавание речи. Проверьте системную службу распознавания и доступ к микрофону.");
+                handler.postDelayed(()->{if(running&&!speaking){recognitionStartupFailures=0;startRecognition();}},5000);
+            }else{
+                notifyStatus("Android не ответил на запуск распознавания. Повторяю попытку…");
+                handler.postDelayed(this::startRecognition,1500);
+            }
         }
     };
     @Override public void onCreate(){
@@ -223,7 +231,12 @@ public class AlwaysOnVoiceService extends Service {
         phraseHandled=false;
         try{
             if(recognizer!=null){recognizer.destroy();recognizer=null;}
-            if(!SpeechRecognizer.isRecognitionAvailable(this)){Log.e(TAG,"Speech recognition unavailable");handler.postDelayed(this::startRecognition,1800);return;}
+            if(!SpeechRecognizer.isRecognitionAvailable(this)){
+                Log.e(TAG,"Speech recognition unavailable");
+                notifyStatus("Фоновая служба работает, но в Android не найдена служба распознавания речи. Установите или включите системное приложение распознавания.");
+                handler.postDelayed(this::startRecognition,5000);
+                return;
+            }
             boolean offlineMode=getSharedPreferences("jarvis_settings",MODE_PRIVATE).getBoolean("offline_mode",false);
             if(Build.VERSION.SDK_INT>=31&&offlineMode&&SpeechRecognizer.isOnDeviceRecognitionAvailable(this)){
                 recognizer=SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
@@ -235,6 +248,7 @@ public class AlwaysOnVoiceService extends Service {
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle p){
                     handler.removeCallbacks(recognitionStartupWatchdog);
+                    recognitionStartupFailures=0;
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.postDelayed(recognitionWatchdog,60000);
                     notifyStatus("Фоновое прослушивание активно. Скажите «Джарвис».");
