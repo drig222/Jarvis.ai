@@ -86,6 +86,39 @@ const prompt = 'Ты — J.A.R.V.I.S., универсальный ИИ-помо�
 function decodeHtml(value=''){return value.replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#x27;|&#39;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&nbsp;/g,' ');}
 function stripHtml(value=''){return decodeHtml(value.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<style[\s\S]*?<\/style>/gi,' ').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ')).trim();}
 
+function extractYouTubeVideoId(value=''){
+  try{
+    const u=new URL(value);
+    if(!/(^|\\.)youtube\\.com$/i.test(u.hostname)&&u.hostname!=='youtu.be'&&!/(^|\\.)youtube-nocookie\\.com$/i.test(u.hostname))return '';
+    if(u.hostname==='youtu.be')return u.pathname.split('/').filter(Boolean)[0]||'';
+    if(u.pathname==='/watch')return u.searchParams.get('v')||'';
+    const m=u.pathname.match(/^\\/(?:shorts|embed|live)\\/([\\w-]{6,})/);
+    return m?.[1]||'';
+  }catch{return '';}
+}
+async function fetchYouTubeTranscript(videoId){
+  const headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36','Accept-Language':'ru-RU,ru;q=0.9,en;q=0.8'};
+  const page=await fetch('https://www.youtube.com/watch?v='+encodeURIComponent(videoId),{headers,signal:AbortSignal.timeout(18000)});
+  if(!page.ok)throw new Error('YouTube page HTTP '+page.status);
+  const html=await page.text();
+  const titleMatch=html.match(/<title>([\\s\\S]*?)<\\/title>/i);
+  const title=titleMatch?stripHtml(titleMatch[1]).replace(/\\s*-\\s*YouTube$/,''):'Видео YouTube';
+  const playerMatch=html.match(/ytInitialPlayerResponse\\s*=\\s*(\\{[\\s\\S]*?\\})\\s*;/);
+  if(!playerMatch)return {title,transcript:'',reason:'Не удалось получить данные видеоплеера (возможно, видео ограничено или требует входа).'};
+  let player;
+  try{player=JSON.parse(playerMatch[1]);}catch{return {title,transcript:'',reason:'YouTube не предоставил данные видеоплеера.'};}
+  const tracks=player?.captions?.playerCaptionsTracklistRenderer?.captionTracks||[];
+  if(!tracks.length)return {title,transcript:'',reason:'У видео нет доступных субтитров.'};
+  const track=tracks.find(x=>/^ru(?:-|$)/i.test(x.languageCode||''))||tracks.find(x=>/^en(?:-|$)/i.test(x.languageCode||''))||tracks[0];
+  const captionUrl=new URL(track.baseUrl);
+  captionUrl.searchParams.set('fmt','json3');
+  const captionRes=await fetch(captionUrl,{headers,signal:AbortSignal.timeout(18000)});
+  if(!captionRes.ok)throw new Error('YouTube captions HTTP '+captionRes.status);
+  const captionData=await captionRes.json();
+  const transcript=(captionData.events||[]).flatMap(e=>(e.segs||[]).map(s=>s.utf8||'')).join(' ').replace(/\\s+/g,' ').trim();
+  return {title,transcript:transcript.slice(0,24000),language:track.languageCode||'unknown',reason:transcript?'':'Субтитры оказались пустыми.'};
+}
+
 function russianNumber(n, feminine = false) {
   const units = feminine
     ? ['ноль','одна','две','три','четыре','пять','шесть','семь','восемь','девять']
@@ -180,6 +213,23 @@ const server = http.createServer(async (req,res) => {
     if (parsed.image && (!imageData || imageData.length > 8 * 1024 * 1024)) return send(res,400,{error:'Не удалось прочитать фото. Выберите JPG, PNG или WebP размером до 6 МБ.'});
 
     const normalized = message.toLocaleLowerCase('ru-RU');
+
+    const videoUrls=[...message.matchAll(/https?:\\/\\/[^\\s<>]+/gi)].map(m=>m[0].replace(/[),.!?]+$/,''));
+    const youtubeId=videoUrls.map(extractYouTubeVideoId).find(Boolean)||'';
+    let videoContext='';
+    if(youtubeId){
+      try{
+        const video=await fetchYouTubeTranscript(youtubeId);
+        if(video.transcript){
+          videoContext='\\n\\nАНАЛИЗ ВИДЕО YOUTUBE ПО СУБТИТРАМ (не утверждай, что видел изображение; опирайся на расшифровку):\\nНазвание: '+video.title+'\\nЯзык субтитров: '+video.language+'\\nРасшифровка: '+video.transcript+'\\nОтвечай на вопрос пользователя по содержанию ролика. Если пользователь просит повторить игру из ролика, опиши механику по расшифровке и создай рабочий браузерный прототип, если данных достаточно.';
+        }else{
+          videoContext='\\n\\nПОЛЬЗОВАТЕЛЬ ПРИСЛАЛ ССЫЛКУ НА ВИДЕО YOUTUBE: '+videoUrls.find(u=>extractYouTubeVideoId(u))+'\\nНазвание: '+video.title+'\\nОграничение: '+video.reason+'\\nНе отвечай шаблонным отказом «не могу просмотреть видео» и не проси пользователя пересказывать ролик сразу. Скажи, что удалось установить по названию, честно обозначь отсутствие субтитров и попроси прислать субтитры или сам видеофайл для анализа.';
+        }
+      }catch(error){
+        console.error('YouTube video extraction failed:',error?.message||String(error));
+        videoContext='\\n\\nПОЛЬЗОВАТЕЛЬ ПРИСЛАЛ ССЫЛКУ НА ВИДЕО YOUTUBE: '+videoUrls.find(u=>extractYouTubeVideoId(u))+'\\nНе удалось извлечь страницу/субтитры автоматически. Не утверждай, что посмотрел видео, и не отвечай общим шаблоном. Кратко сообщи об ограничении доступа к этой ссылке и предложи прислать субтитры или сам файл видео.';
+      }
+    }
 
     // Safe phone-number metadata only: no reverse lookup of private identity or accounts.
     const asksPhoneInfo = /(?:проверь|проверить|определи|определить|что за|информация о)\s*(?:этот\s*)?(?:номер|телефон)|(?:номер|телефон).{0,30}(?:оператор|страна|регион|проверь|определи)/i.test(normalized);
@@ -310,7 +360,7 @@ const server = http.createServer(async (req,res) => {
     const researchContext=webSources.length?'\\n\\nРЕЗУЛЬТАТЫ ПОИСКА В ИНТЕРНЕТЕ (используй как источники, сопоставь сведения и не выдумывай факты):\\n'+webSources.map((x,i)=>(i+1)+'. '+x.title+' ('+x.site+')\\nURL: '+x.url+'\\nФрагмент: '+x.snippet).join('\\n\\n')+'\\n\\nВ конце ответа добавь раздел «Источники» со ссылками на реально использованные URL. Если источники расходятся, укажи это. Не утверждай, что прочитал полные страницы: поиск вернул заголовки и фрагменты.':'';
     const voicePrompt='Ты — J.A.R.V.I.S., быстрый разговорный ИИ-помощник. Отвечай естественно, по-русски и прямо на вопрос. Для голосового диалога отвечай максимально быстро и кратко: обычно 1–2 короткими предложениями, без вступления, повторов и лишних деталей. Для простого вопроса — один прямой ответ. Если запрос понятен с учётом контекста и возможных ошибок распознавания речи — сразу отвечай, не проси повторить. Если действительно не хватает важной детали — задай один короткий вопрос. Обращайся «сэр» редко. Не выдумывай факты.';
     const cleanTextInstruction='\\nВАЖНО: отвечай только обычным текстом без Markdown-разметки. Не ставь символы звёздочек, решёток, обратных кавычек, маркеров списков или декоративной разметки. Заголовки оформляй обычной строкой. Ссылки на источники пиши обычным URL.';
-    const messages=[{role:'system',content:(parsed.voice===true?voicePrompt:prompt)+cleanTextInstruction+(parsed.research?'\\nДля интернет-поиска используй только предоставленные найденные источники, давай ссылки и отмечай ограничения.':'')}];
+    const messages=[{role:'system',content:(parsed.voice===true?voicePrompt:prompt)+cleanTextInstruction+(parsed.research?'\\nДля интернет-поиска используй только предоставленные найденные источники, давай ссылки и отмечай ограничения.':'')+videoContext}];
     for (const item of (Array.isArray(parsed.history)?parsed.history.slice(-8):[]))
       if (item && ['user','assistant'].includes(item.role) && typeof item.content==='string')
         messages.push({role:item.role,content:item.content.slice(0,1600)});
