@@ -413,10 +413,10 @@ $('mic').addEventListener('pointerup',e=>{if(!micPointerHeld)return;e.preventDef
 $('mic').addEventListener('pointercancel',()=>{if(!micPointerHeld)return;micPointerHeld=false;stopListening(false)});
 $('mic').addEventListener('lostpointercapture',()=>{if(!micPointerHeld)return;micPointerHeld=false;stopListening(false)});
 $('mic').addEventListener('contextmenu',e=>e.preventDefault());
-const VOICE_MODE_KEY='jarvis-voice-enabled-v1';
+const VOICE_MODE_KEY='jarvis-voice-enabled-v2';
 function setSpeaking(enabled){speaking=!!enabled;$('voiceOff').classList.toggle('selected',!speaking);$('voiceOn').classList.toggle('selected',speaking);$('voiceOptions').hidden=!speaking;try{localStorage.setItem(VOICE_MODE_KEY,speaking?'1':'0')}catch{}if(!speaking){if(window.JarvisNative)window.JarvisNative.stopSpeaking();if('speechSynthesis'in window)speechSynthesis.cancel()}}
 $('voiceOff').addEventListener('click',()=>setSpeaking(false));$('voiceOn').addEventListener('click',()=>{setSpeaking(true);renderVoices()});
-let savedVoiceMode='0';try{savedVoiceMode=localStorage.getItem(VOICE_MODE_KEY)??'0'}catch{}setSpeaking(savedVoiceMode==='1');
+let savedVoiceMode='1';try{savedVoiceMode=localStorage.getItem(VOICE_MODE_KEY)??'1'}catch{}setSpeaking(savedVoiceMode==='1');
 $('voiceSelect').addEventListener('change',e=>selectedVoice=e.target.value);
 $('rate').addEventListener('input',e=>$('rateValue').textContent=Number(e.target.value).toFixed(2)+'×');
 $('pitch').addEventListener('input',e=>$('pitchValue').textContent=Number(e.target.value).toFixed(2));
@@ -428,9 +428,16 @@ $('backgroundVoice').addEventListener('click',()=>{
  $('backgroundVoice').disabled=true;
  $('backgroundVoiceStatus').textContent=active?'Останавливаю фоновое прослушивание…':'Запрашиваю запуск фонового прослушивания…';
  try{if(active)window.JarvisNative.stopAlwaysOn();else window.JarvisNative.startAlwaysOn();}
- catch(e){$('backgroundVoice').disabled=false;$('backgroundVoiceStatus').textContent='Не удалось передать команду Android. Нажмите ещё раз.';}
+ catch(e){$('backgroundVoice').disabled=false;$('backgroundVoiceStatus').textContent='Не удалось передать команду Android. Нажмите ещё раз.';return}
+ clearTimeout(window.jarvisVoiceButtonWatchdog);
+ window.jarvisVoiceButtonWatchdog=setTimeout(()=>{
+   if(!$('backgroundVoice').disabled)return;
+   let running=false;try{running=!!window.JarvisNative.isAlwaysOnRunning()}catch{}
+   window.jarvisBackgroundVoiceChanged(running,running?'Фоновая служба работает. Ожидаю распознавания речи…':'Android не подтвердил запуск. Проверьте разрешение микрофона и повторите попытку.');
+ },22000);
 });
 window.jarvisBackgroundVoiceChanged=(active,message)=>{
+ clearTimeout(window.jarvisVoiceButtonWatchdog);
  $('backgroundVoice').dataset.active=active?'yes':'no';
  $('backgroundVoice').disabled=false;
  $('backgroundVoice').textContent=active?'■ Остановить фоновый режим':'🎙 Запустить фоновый режим';
