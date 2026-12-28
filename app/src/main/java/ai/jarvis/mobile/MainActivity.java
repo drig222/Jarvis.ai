@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
     private boolean startVoiceAfterPermission=false;
     private boolean startVoiceAfterCallPermission=false;
     private boolean startVoiceAfterNotificationPermission=false;
+    private boolean continueAfterBatteryDialog=false;
     private String pendingCallContact=null;
     private TextToSpeech nativeTts;
     private boolean nativeTtsReady=false;
@@ -283,11 +284,38 @@ public class MainActivity extends Activity {
         nativeTts.speak(text,TextToSpeech.QUEUE_FLUSH,params,"jarvis-"+System.currentTimeMillis());
     }
     private void requestNotificationPermissionThenStart(){
+        // HiOS aggressively suspends background microphone work unless the user
+        // explicitly exempts JARVIS from battery optimization.
+        if(android.os.Build.VERSION.SDK_INT>=23){
+            android.os.PowerManager pm=(android.os.PowerManager)getSystemService(POWER_SERVICE);
+            if(pm!=null&&!pm.isIgnoringBatteryOptimizations(getPackageName())){
+                try{
+                    continueAfterBatteryDialog=true;
+                    Intent battery=new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:"+getPackageName()));
+                    startActivity(battery);
+                    return;
+                }catch(Exception e){
+                    android.util.Log.w("JarvisVoice","Battery optimization prompt unavailable",e);
+                    continueAfterBatteryDialog=false;
+                }
+            }
+        }
+        continueAfterNotificationPermissionThenStart();
+    }
+    private void continueAfterNotificationPermissionThenStart(){
         if(android.os.Build.VERSION.SDK_INT>=33 &&
                 checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             startVoiceAfterNotificationPermission=true;
             requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},NOTIFICATION_PERMISSION_REQUEST);
         } else launchVoiceService();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(continueAfterBatteryDialog){
+            continueAfterBatteryDialog=false;
+            continueAfterNotificationPermissionThenStart();
+        }
     }
     private void startVoiceService(){
         // Continuous speech recognition needs the microphone only.
