@@ -204,7 +204,11 @@ public class MainActivity extends Activity {
             if(!stopped&&web!=null)web.evaluateJavascript("window.jarvisBackgroundVoiceChanged&&window.jarvisBackgroundVoiceChanged(false,'Фоновая служба уже остановлена.')",null);
         });}
         @JavascriptInterface public boolean isAlwaysOnRunning(){
-            return getSharedPreferences("jarvis_voice_state",MODE_PRIVATE).getBoolean("running",false);
+            android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+            if(manager!=null)for(android.app.ActivityManager.RunningServiceInfo info:manager.getRunningServices(Integer.MAX_VALUE)){
+                if(AlwaysOnVoiceService.class.getName().equals(info.service.getClassName()))return true;
+            }
+            return false;
         }
     }
     private String normalizeContactSearch(String value){
