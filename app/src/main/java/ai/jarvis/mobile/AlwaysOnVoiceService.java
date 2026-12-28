@@ -130,7 +130,7 @@ public class AlwaysOnVoiceService extends Service {
                     shutdownTts();initTtsEngine();return;
                 }
                 tts.setSpeechRate(1.12f);
-                if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                if(Build.VERSION.SDK_INT>=21)tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
                 tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener(){
                     @Override public void onStart(String id){}
                     @Override public void onDone(String id){handler.post(()->{handler.removeCallbacks(ttsSpeakWatchdog);speaking=false;if(stopAfterSpeech){stopSelf();return;}notifyStatus(awaitingCommand?"Слушаю следующую фразу.":"Ответ завершён. Слушаю дальше.");restart();});}
@@ -236,7 +236,7 @@ public class AlwaysOnVoiceService extends Service {
                     handler.removeCallbacks(recognitionStartupWatchdog);
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.postDelayed(recognitionWatchdog,60000);
-                    // Keep listening status quiet.
+                    notifyStatus("Фоновое прослушивание активно. Скажите «Джарвис».");
                 }
                 public void onBeginningOfSpeech(){
                     handler.removeCallbacks(recognitionStartupWatchdog);
@@ -258,6 +258,9 @@ public class AlwaysOnVoiceService extends Service {
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
                     Log.w(TAG,"SpeechRecognizer error="+e);
+                    if(e==SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS){
+                        notifyStatus("Нет доступа к микрофону. Разрешите микрофон для J.A.R.V.I.S.");
+                    }
                     if(!phraseHandled&&!lastPartialTranscript.trim().isEmpty()){
                         String partial=lastPartialTranscript.trim();
                         // A partial result may be cut off. Before activation, only accept it
