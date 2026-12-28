@@ -27,6 +27,8 @@ public class AlwaysOnVoiceService extends Service {
     private TextToSpeech tts;
     private PowerManager.WakeLock wakeLock;
     private boolean running=false, speaking=false, awaitingCommand=false, ttsReady=false, awaitingSherlockNumber=false;
+    private boolean recognitionReady=false;
+    private BroadcastReceiver screenReceiver;
     private String pendingSpeech=null;
     private final ArrayList<String> ttsEngineNames=new ArrayList<>();
     private int ttsEngineIndex=0, ttsInitGeneration=0;
@@ -102,6 +104,28 @@ public class AlwaysOnVoiceService extends Service {
         super.onCreate();
         // Promote the microphone service before initializing external Android TTS providers.
         createChannel();
+        screenReceiver=new BroadcastReceiver(){
+            @Override public void onReceive(Context context,Intent intent){
+                String action=intent==null?"":intent.getAction();
+                Log.i(TAG,"Device screen event: "+action+"; service running="+running+"; recognizer ready="+recognitionReady);
+                if(Intent.ACTION_SCREEN_ON.equals(action)||Intent.ACTION_USER_PRESENT.equals(action)){
+                    if(running&&!speaking&&!recognitionReady){
+                        handler.postDelayed(()->{
+                            if(running&&!speaking){
+                                try{if(recognizer!=null){recognizer.cancel();recognizer.destroy();}}catch(Exception ignored){}
+                                recognizer=null;
+                                startRecognition();
+                            }
+                        },900);
+                    }
+                }
+            }
+        };
+        IntentFilter filter=new IntentFilter();
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+        filter.addAction(Intent.ACTION_USER_PRESENT);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(screenReceiver,filter,Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(screenReceiver,filter);
     }
     private void initializeTtsAfterForeground(){
         if(ttsInitializationStarted)return;
@@ -247,6 +271,7 @@ public class AlwaysOnVoiceService extends Service {
             }
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle p){
+                    recognitionReady=true;
                     handler.removeCallbacks(recognitionStartupWatchdog);
                     recognitionStartupFailures=0;
                     handler.removeCallbacks(recognitionWatchdog);
@@ -262,6 +287,7 @@ public class AlwaysOnVoiceService extends Service {
                 public void onRmsChanged(float r){}
                 public void onBufferReceived(byte[] b){}
                 public void onEndOfSpeech(){
+                    recognitionReady=false;
                     handler.removeCallbacks(recognitionStartupWatchdog);
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
@@ -269,6 +295,7 @@ public class AlwaysOnVoiceService extends Service {
                     // Wait without flashing status messages.
                 }
                 public void onError(int e){
+                    recognitionReady=false;
                     handler.removeCallbacks(recognitionStartupWatchdog);
                     handler.removeCallbacks(recognitionWatchdog);
                     handler.removeCallbacks(recognitionResultWatchdog);
@@ -861,6 +888,7 @@ public class AlwaysOnVoiceService extends Service {
         if(recognizer!=null){recognizer.cancel();recognizer.destroy();recognizer=null;}
         if(tts!=null){tts.stop();tts.shutdown();tts=null;}
         if(wakeLock!=null&&wakeLock.isHeld())wakeLock.release();
+        if(screenReceiver!=null){try{unregisterReceiver(screenReceiver);}catch(Exception ignored){}screenReceiver=null;}
         stopForeground(true);super.onDestroy();
     }
     @Override public IBinder onBind(Intent intent){return null;}
