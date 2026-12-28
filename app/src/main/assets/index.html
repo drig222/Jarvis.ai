@@ -413,8 +413,10 @@ $('mic').addEventListener('pointerup',e=>{if(!micPointerHeld)return;e.preventDef
 $('mic').addEventListener('pointercancel',()=>{if(!micPointerHeld)return;micPointerHeld=false;stopListening(false)});
 $('mic').addEventListener('lostpointercapture',()=>{if(!micPointerHeld)return;micPointerHeld=false;stopListening(false)});
 $('mic').addEventListener('contextmenu',e=>e.preventDefault());
-function setSpeaking(enabled){speaking=enabled;$('voiceOff').classList.toggle('selected',!enabled);$('voiceOn').classList.toggle('selected',enabled);$('voiceOptions').hidden=!enabled;if(!enabled){if(window.JarvisNative)window.JarvisNative.stopSpeaking();if('speechSynthesis'in window)speechSynthesis.cancel()}}
+const VOICE_MODE_KEY='jarvis-voice-enabled-v1';
+function setSpeaking(enabled){speaking=!!enabled;$('voiceOff').classList.toggle('selected',!speaking);$('voiceOn').classList.toggle('selected',speaking);$('voiceOptions').hidden=!speaking;try{localStorage.setItem(VOICE_MODE_KEY,speaking?'1':'0')}catch{}if(!speaking){if(window.JarvisNative)window.JarvisNative.stopSpeaking();if('speechSynthesis'in window)speechSynthesis.cancel()}}
 $('voiceOff').addEventListener('click',()=>setSpeaking(false));$('voiceOn').addEventListener('click',()=>{setSpeaking(true);renderVoices()});
+let savedVoiceMode='0';try{savedVoiceMode=localStorage.getItem(VOICE_MODE_KEY)??'0'}catch{}setSpeaking(savedVoiceMode==='1');
 $('voiceSelect').addEventListener('change',e=>selectedVoice=e.target.value);
 $('rate').addEventListener('input',e=>$('rateValue').textContent=Number(e.target.value).toFixed(2)+'×');
 $('pitch').addEventListener('input',e=>$('pitchValue').textContent=Number(e.target.value).toFixed(2));
@@ -423,13 +425,20 @@ $('testVoice').addEventListener('click',()=>speak('Готов к работе, �
 $('backgroundVoice').addEventListener('click',()=>{
  if(!window.JarvisNative){$('backgroundVoiceStatus').textContent='Фоновый режим доступен в установленном Android-приложении, не в браузере.';return}
  const active=$('backgroundVoice').dataset.active==='yes';
- if(active)window.JarvisNative.stopAlwaysOn();else window.JarvisNative.startAlwaysOn();
+ $('backgroundVoice').disabled=true;
+ $('backgroundVoiceStatus').textContent=active?'Останавливаю фоновое прослушивание…':'Запрашиваю запуск фонового прослушивания…';
+ try{if(active)window.JarvisNative.stopAlwaysOn();else window.JarvisNative.startAlwaysOn();}
+ catch(e){$('backgroundVoice').disabled=false;$('backgroundVoiceStatus').textContent='Не удалось передать команду Android. Нажмите ещё раз.';}
 });
 window.jarvisBackgroundVoiceChanged=(active,message)=>{
  $('backgroundVoice').dataset.active=active?'yes':'no';
+ $('backgroundVoice').disabled=false;
  $('backgroundVoice').textContent=active?'■ Остановить фоновый режим':'🎙 Запустить фоновый режим';
- $('backgroundVoiceStatus').textContent=message||(active?'Фоновое прослушивание включено. Скажите «Джарвис» и команду.':'Фоновое прослушивание выключено.');
+ $('backgroundVoiceStatus').textContent=message||(active?'Фоновое прослушивание активно. Скажите «Джарвис».':'Фоновое прослушивание выключено.');
 };
+if(window.JarvisNative&&typeof window.JarvisNative.isAlwaysOnRunning==='function'){
+ try{const active=window.JarvisNative.isAlwaysOnRunning();window.jarvisBackgroundVoiceChanged(active,active?'Фоновое прослушивание уже работает. Скажите «Джарвис».':'Фоновое прослушивание выключено.');}catch{}
+}
 $('newChat').addEventListener('click',startNewChat);$('deleteAllChats').addEventListener('click',()=>{if(busy){setHint('Дождитесь завершения ответа, сэр.');return}const deleteButton=$('deleteAllChats');if(deleteButton.dataset.armed!=='yes'){deleteButton.dataset.armed='yes';deleteButton.textContent='Точно удалить?';setTimeout(()=>{deleteButton.dataset.armed='';deleteButton.textContent='Удалить всё'},3000);return}deleteButton.dataset.armed='';deleteButton.textContent='Удалить всё';conversations=[];history=[];const fresh=makeChat();conversations=[fresh];activeChatId=fresh.id;try{localStorage.removeItem(CHAT_STORE_KEY)}catch{}chat.innerHTML='';add('Все сохранённые диалоги удалены. Начинаем с чистого листа, сэр.','assistant');renderChatList();setHint('История диалогов полностью очищена.')});renderChatList();openChat(activeChatId);$('clear').addEventListener('click',()=>{history=[];chat.innerHTML='';const item=conversations.find(x=>x.id===activeChatId);if(item)item.messages=[];add('История диалога очищена. Готов к работе, сэр.','assistant')});
 window.addEventListener('pagehide',()=>{if(recognition)try{recognition.stop()}catch{};if('speechSynthesis'in window)speechSynthesis.cancel()});
 if(workMode==='online')fetch(API_BASE+'/api/health').then(r=>r.json()).then(d=>{if(!d.apiKeyConfigured){setStatus('СИСТЕМА ОГРАНИЧЕНА','error');setHint('Онлайн-модель недоступна. Можно переключиться в офлайн-режим.')}else setStatus('СИСТЕМА ГОТОВА')}).catch(()=>{setStatus('НЕТ СВЯЗИ','error');setHint('Нет подключения к серверу. Переключитесь в офлайн-режим.')});
